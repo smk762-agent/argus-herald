@@ -44,6 +44,7 @@ make test      # pytest --tb=short -q
 make lint      # ruff check + format --check (pinned ruff 0.15.16)
 make format    # ruff format + --fix
 tests/bombadil/run.sh   # Bombadil UI properties (needs Node 22 and Chrome; see README)
+HYPOTHESIS_PROFILE=deep uv run --no-sync pytest tests/test_privacy_properties.py   # a long hunt on one property file
 ```
 
 Run one test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
