@@ -33,9 +33,10 @@ _THINK = re.compile(r"(?is)<think>.*?</think>|^.*?</think>")
 _EMOJI = re.compile("[\U0001f000-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff\U00002b00-\U00002bff️]")
 _URL = re.compile(r"https?://\S+|www\.\S+")
 _HASHTAG = re.compile(r"(?<![\w&])#\w+")
-# One line: the marker and the space after it are on the line they start, so a lone "-" above a
-# paragraph is not an item, and problems and repair count the same lines.
-_ITEM = re.compile(r"(?m)^[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+")
+# One line: the marker, the space after it and the first character of its text are on the line they
+# start, so a lone "-" above a paragraph (with or without spaces or a carriage return after it) is not
+# an item, and problems and repair count the same lines.
+_ITEM = re.compile(r"(?m)^[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+(?=\S)")
 
 
 class DraftingError(Exception):

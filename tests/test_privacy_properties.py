@@ -110,7 +110,16 @@ emails = st.tuples(local_parts, domains.filter(lambda d: not _OK_DOMAIN.search(d
 # Pinned (#89): an underscore straight after the address, as Markdown emphasis writes it.
 @example(before="", email="bob@corp.io", after="_")
 @example(before="write to _", email="bob@corp.io", after="_ today")
+# Pinned (review of #90): another address, or the start of one, straight before or after it.
+@example(before="a@b.", email="bob@corp.io", after="")
+@example(before="alice@corp.io.", email="bob@corp.io", after="")
+@example(before="", email="bob@corp.io", after=".carol@example.com")
+@example(before="a@", email="bob@corp.io", after="")
 def test_an_email_address_is_reported_anywhere_in_any_case(before: str, email: str, after: str) -> None:
+    # Text that carries the domain on into an allow-listed one ("bob@corp.io" + ".invalid") makes a different,
+    # allowed address. Another "@" in that run is a second address, which is never allowed.
+    run = re.match(r"[\w.+@-]*", after).group()
+    assume("@" in run or not re.search(r"(?i)\.(invalid|com|org|net)", run))
     text = before + email + after
     assert _covering(text, "email", len(before), len(before) + len(email)), text
 

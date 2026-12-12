@@ -1,4 +1,5 @@
 import os
+import warnings
 
 import pytest
 from hypothesis import settings as _hyp
@@ -9,7 +10,12 @@ from hypothesis import settings as _hyp
 _hyp.register_profile("ci", derandomize=True, deadline=None, print_blob=True, database=None)
 _hyp.register_profile("dev", deadline=None)
 _hyp.register_profile("deep", deadline=None, max_examples=3000)
-_hyp.load_profile(os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "dev"))
+_default = "ci" if os.environ.get("CI") else "dev"
+_asked = os.environ.get("HYPOTHESIS_PROFILE") or _default
+if _asked not in ("ci", "dev", "deep"):  # the variable is a common one: another project's name is not an error here
+    warnings.warn(f"HYPOTHESIS_PROFILE={_asked!r} is not ci, dev or deep; using {_default}", stacklevel=1)
+    _asked = _default
+_hyp.load_profile(_asked)
 
 # A deny-list term that appears in no fixture text. Tests never read the real private files.
 DENY_TERM = "zz-private-term"

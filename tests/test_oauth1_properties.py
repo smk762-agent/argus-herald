@@ -72,7 +72,11 @@ not_absolute = st.sampled_from(
     ["", "/1.1/statuses/update.json", "api.x.com/2/tweets", "https:///2/tweets", "//x.com/a"]
 )
 keys = any_text.filter(lambda key: key != "oauth_signature")  # the signature never signs itself
-params = st.dictionaries(keys, any_text, max_size=6)
+# The reference percent-decodes the value of any oauth_* parameter (it expects them from a header); herald
+# signs every value as given, which is what the test compares, so those values carry no "%" here.
+params = st.dictionaries(keys, any_text, max_size=6).filter(
+    lambda pairs: not any(key.startswith("oauth_") and "%" in value for key, value in pairs.items())
+)
 secrets = st.text(st.characters(codec="utf-8", exclude_categories=["Cs"]), max_size=30)
 
 
@@ -148,15 +152,21 @@ x_posts = st.tuples(
 # Pinned (#89): a link Python's URL parser refuses outright is refused like any other bad link.
 @example("discord", "https://[")
 @example("twitter", "https://[x.com]/user/status/1")
+# Pinned (review of #90): space or a control character inside the link, and a post id in another script's digits.
+@example("discord", "https://\nexample.org/p/1")
+@example("discord", "\x00https://example.org/p")
+@example("twitter", "https://x.com/us\ner/status/1")
+@example("twitter", "https://x.com/user/status/١٢٣")
 def test_an_accepted_post_url_is_accepted_again_unchanged(platform: str, raw: str) -> None:
     try:
         url = post_url(platform, raw)
     except ReviewError:
         return  # a refusal is fine, and it is the only way to refuse
     assert url.lower().startswith("https://")
+    assert not re.search(r"[\s\x00-\x1f\x7f-\x9f]", url)  # stored and linked as it is
     assert post_url(platform, url) == url
     if platform == "twitter":
-        assert re.fullmatch(r"https://x\.com/[A-Za-z0-9_]{1,15}/status/\d{1,25}", url)
+        assert re.fullmatch(r"https://x\.com/[A-Za-z0-9_]{1,15}/status/[0-9]{1,25}", url)
     else:
         assert url == raw.strip()
 
