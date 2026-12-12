@@ -42,8 +42,8 @@ publishers = st.builds(
 requests = st.builds(Request, st.sampled_from(["digest", "headline"]), st.just("facts"), st.sampled_from(["", OPENING]))
 link_or_none = st.sampled_from(["", LINK])
 
-# The test's own reading of "an item": a line that starts with a list marker and then a space.
-_ITEM_LINE = re.compile(r"[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+")
+# The test's own reading of "an item": a line that starts with a list marker, a space and then some text.
+_ITEM_LINE = re.compile(r"[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+(?=\S)")
 
 
 def _items(text: str) -> int:
@@ -85,6 +85,9 @@ def test_cleaning_twice_is_cleaning_once(text: str) -> None:
 # Pinned (#89): markers alone on their lines, and lines a model ended with a bare carriage return.
 @example("-\r•\r•\r• 0", TwitterPublisher(), "", "")
 @example("-\na\n-\nb\n-\nc\n-\nd", TwitterPublisher(), "", "")
+# Pinned (review of #90): a marker with only spaces, or a carriage return, after it is not an item.
+@example("- a\n- b\n- \n- d", TwitterPublisher(), "", "")
+@example("-\r\na\r\n-\r\nb\r\n-\r\nc\r\n-\r\nd", TwitterPublisher(), "", "")
 def test_a_repaired_digest_lists_at_most_three_items(text: str, publisher: Publisher, link: str, opening: str) -> None:
     request = Request("digest", "facts", opening)
     repaired, done = repair(text, publisher, link, request)
@@ -96,12 +99,21 @@ def test_a_repaired_digest_lists_at_most_three_items(text: str, publisher: Publi
     assert (f"dropped {dropped} item{'s' if dropped != 1 else ''} to fit" in done) == (dropped > 0)
 
 
+def test_a_marker_with_no_text_after_it_is_not_counted_or_dropped() -> None:
+    """Pinned (review of #90): three real items and an empty bullet are within the limit, on any line ending."""
+    request = Request("digest", "facts", "")
+    for text in ("- a\n- b\n- \n- d", "- a\n- b\n-\t\n- d", "-\r\na\r\n-\r\nb\r\n-\r\nc\r\n-\r\nd"):
+        assert not any("items; list at most" in p for p in problems(text, TwitterPublisher(), "", request))
+        assert repair(text, TwitterPublisher(), "", request) == (text, [])
+
+
 def _is_subsequence(short: list[str], long: list[str]) -> bool:
     rest = iter(long)
     return all(line in rest for line in short)
 
 
 @given(texts, publishers, link_or_none, st.sampled_from(["", OPENING]))
+@example("- a\n- b\n- \n- d", TwitterPublisher(), "", "")
 def test_repair_only_drops_whole_lines_and_keeps_the_rest_in_order(
     text: str, publisher: Publisher, link: str, opening: str
 ) -> None:

@@ -878,7 +878,8 @@ def confirm(store: Store, draft_id: int, url: str | None = None) -> Draft:
 
 
 _X_HOSTS = {"x.com", "twitter.com", "www.x.com", "www.twitter.com", "mobile.x.com", "mobile.twitter.com"}
-_X_STATUS = re.compile(r"^/([A-Za-z0-9_]{1,15})/status/(\d{1,25})/?$")
+_X_STATUS = re.compile(r"^/([A-Za-z0-9_]{1,15})/status/([0-9]{1,25})/?$")  # ASCII digits: \d takes any script's
+_NOT_IN_A_URL = re.compile(r"[\s\x00-\x1f\x7f-\x9f]")
 
 
 def post_url(platform: str, raw: str) -> str:
@@ -888,6 +889,9 @@ def post_url(platform: str, raw: str) -> str:
         parsed = urlparse(url)
         plain = parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password
     except ValueError:  # a host urlparse won't read at all, such as an unclosed "["
+        plain = False
+    if _NOT_IN_A_URL.search(url):
+        # urlparse drops some of these before it reads the scheme and host, and the URL is stored as pasted.
         plain = False
     if not plain:
         raise ReviewError("The post URL must be a plain https:// link")

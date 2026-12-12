@@ -39,7 +39,8 @@ _SHARED = ipaddress.IPv4Network("100.64.0.0/10")  # RFC 6598: neither private no
 _IPV6_LOCAL = re.compile(r"(?i)\b(fe80|fc[0-9a-f]{2}|fd[0-9a-f]{2}):[0-9a-f:]+")
 _PATHS = re.compile(r"(?<![\w.])(/home/[\w.-]+|/Users/[\w.-]+|/root/|/mnt/[\w.-]+|/media/[\w.-]+|[A-Za-z]:\\Users\\)")
 # The address ends where its letters end: an underscore after it (Markdown emphasis) is not part of it.
-_EMAIL = re.compile(r"\b[\w.+-]+@([\w-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9])")
+# Addresses that run into each other ("a@b.c.d@e.f") are one hit, so none of them is left half-matched.
+_EMAIL = re.compile(r"\b[\w.+-]+@(?:[\w.+-]+@)*([\w-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9])")
 _EMAIL_OK = re.compile(r"(?i)@(example\.(com|org|net)|[\w.-]+\.invalid|users\.noreply\.github\.com)$")
 _LAN_HOST = re.compile(r"(?i)\b[a-z0-9-]+\.(lan|local|internal|home\.arpa|localdomain)\b")
 _EVM = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")
@@ -117,7 +118,8 @@ class Gate:
         for m in _PATHS.finditer(text):
             add("home-path", "home or mount path", m.start(), m.end())
         for m in _EMAIL.finditer(text):
-            if not _EMAIL_OK.search(m.group(0)):
+            # A run of addresses is never allow-listed by how its last one ends.
+            if m.group(0).count("@") > 1 or not _EMAIL_OK.search(m.group(0)):
                 add("email", "email address", m.start(), m.end())
         for m in _LAN_HOST.finditer(text):
             add("lan-host", "LAN hostname", m.start(), m.end())

@@ -156,12 +156,17 @@ def test_parse_atom_reads_any_bytes_or_raises_value_error(body: bytes) -> None:
     assert all(item.id and item.link for item in items)
 
 
+_EMPTY_FEED = b'<feed xmlns="http://www.w3.org/2005/Atom"/>'
+
+
 class _OneBody:
+    """Serves the body under test at the first feed's URL and a readable, empty feed everywhere else."""
+
     def __init__(self, body: bytes) -> None:
         self.body = body
 
     def request(self, method, url, body=None, headers=None):
-        return 200, self.body
+        return 200, self.body if url == "https://example.org/feed.xml" else _EMPTY_FEED
 
 
 @pytest.fixture(scope="module")
@@ -177,9 +182,16 @@ def store(tmp_path_factory) -> Store:
 def test_a_feed_that_cannot_be_read_is_one_error_event_not_the_end_of_the_poll(store: Store, body: bytes) -> None:
     store.conn.execute("DELETE FROM feed_items")
     store.conn.execute("DELETE FROM feed_sources")  # a first read each time
-    config = type("Config", (), {"feeds": [FeedSource("site", "https://example.org/feed.xml", "note")]})()
+    feeds = [
+        FeedSource("site", "https://example.org/feed.xml", "note"),
+        FeedSource("after", "https://example.org/after.xml", "note"),  # the poll must still reach this one
+    ]
+    config = type("Config", (), {"feeds": feeds})()
     events = poll_feeds(config, store, _OneBody(body), [], draft=False)
-    assert [event.kind for event in events] in (["error"], ["baseline"])
+    assert [(event.kind, event.project) for event in events] in (
+        [("error", "site"), ("baseline", "after")],
+        [("baseline", "site"), ("baseline", "after")],
+    )
 
 
 # ── free_slots and choose ───────────────────────────────────────────────────
