@@ -126,7 +126,7 @@ def fit_body(head: str, notes: str, link: str, limit: int) -> str:
 def fit_weighted(head: str, link: str, limit: int = 280) -> str:
     head = " ".join(head.split())
     link = link.strip()
-    sep = "\n\n"
+    sep = "\n\n" if link else ""  # with no link there is nothing to put a blank line before
 
     def fits(text: str) -> bool:
         return weighted_length(text) <= limit
