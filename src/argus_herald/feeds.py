@@ -55,11 +55,16 @@ def read_feed(http: Http, url: str) -> list[FeedItem]:
 
 
 def parse_atom(body: bytes) -> list[FeedItem]:
-    """Entries of an Atom feed, oldest first. Refuses DTDs, so no entity expansion is possible."""
+    """Entries of an Atom feed, oldest first. Refuses DTDs, so no entity expansion is possible.
+    Anything that can't be read is a ValueError, which is what the pollers skip a feed on."""
     if len(body) > MAX_FEED_BYTES:
         raise ValueError("Feed is too large")
-    _refuse_dtd(body)
-    root = ET.fromstring(body)
+    try:
+        _refuse_dtd(body)
+        root = ET.fromstring(body)
+    except (ET.ParseError, LookupError) as exc:
+        # ParseError is a SyntaxError, and an encoding Python has no text codec for is a LookupError.
+        raise ValueError(f"Feed is not well-formed XML: {exc}") from None
     if root.tag != f"{_ATOM}feed":
         raise ValueError("Not an Atom feed")
     items: list[FeedItem] = []
@@ -88,7 +93,7 @@ def parse_atom(body: bytes) -> list[FeedItem]:
                 content=_text(entry, f"{_ATOM}content"),
             )
         )
-    items.sort(key=lambda item: (_when(item.published), item.published))
+    items.sort(key=_order)
     return items
 
 
@@ -113,15 +118,18 @@ def _refuse_dtd(body: bytes) -> None:
         raise ET.ParseError(str(exc)) from None
 
 
-_UNDATED = datetime.min.replace(tzinfo=UTC)
+def _order(item: FeedItem) -> tuple[bool, datetime, str]:
+    """Sort key: undated entries first, then by instant, so offsets don't decide the order."""
+    when = _when(item.published)
+    return (when is not None, when or datetime.min.replace(tzinfo=UTC), item.published)
 
 
-def _when(stamp: str) -> datetime:
-    """An entry's timestamp as an aware datetime, so offsets sort by instant. Undated entries sort first."""
+def _when(stamp: str) -> datetime | None:
+    """An entry's timestamp as an aware datetime, or None when it has none that can be read."""
     try:
         when = datetime.fromisoformat(stamp)
     except ValueError:
-        return _UNDATED
+        return None
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
