@@ -884,8 +884,12 @@ _X_STATUS = re.compile(r"^/([A-Za-z0-9_]{1,15})/status/(\d{1,25})/?$")
 def post_url(platform: str, raw: str) -> str:
     """Check a pasted post URL and return it in canonical form (X posts as https://x.com/<user>/status/<id>)."""
     url = raw.strip()
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+    try:
+        parsed = urlparse(url)
+        plain = parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password
+    except ValueError:  # a host urlparse won't read at all, such as an unclosed "["
+        plain = False
+    if not plain:
         raise ReviewError("The post URL must be a plain https:// link")
     if platform == "twitter":
         match = _X_STATUS.match(parsed.path)

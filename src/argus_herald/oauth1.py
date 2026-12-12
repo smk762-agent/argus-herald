@@ -8,7 +8,7 @@ import hmac
 import secrets
 import time
 from collections.abc import Mapping
-from urllib.parse import parse_qsl, quote, urlparse
+from urllib.parse import parse_qsl, quote, urlsplit
 
 
 def percent(value: str) -> str:
@@ -16,7 +16,8 @@ def percent(value: str) -> str:
 
 
 def signature_base(method: str, url: str, params: Mapping[str, str]) -> str:
-    parsed = urlparse(url)
+    # urlsplit, not urlparse: a ";" in the last path segment is part of the path (RFC 3986), so it is signed.
+    parsed = urlsplit(url)
     if parsed.scheme == "" or parsed.netloc == "":
         raise ValueError("OAuth URL must be absolute")
     # RFC 5849 3.4.1.2: lowercase scheme and host, no default port, no userinfo.
