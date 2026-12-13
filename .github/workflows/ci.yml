@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   ci:
-    uses: smk762/argus-ci/.github/workflows/python-ci.yml@v1
+    uses: smk762/argus-ci/.github/workflows/python-ci.yml@228c93a6f330f26e4f96ef218b03997186a502de # v1.2.0
     with:
       ruff-version: "0.15.16"
       test-extras: "dev,claude"
