@@ -33,7 +33,10 @@ _THINK = re.compile(r"(?is)<think>.*?</think>|^.*?</think>")
 _EMOJI = re.compile("[\U0001f000-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff\U00002b00-\U00002bff️]")
 _URL = re.compile(r"https?://\S+|www\.\S+")
 _HASHTAG = re.compile(r"(?<![\w&])#\w+")
-_ITEM = re.compile(r"(?m)^\s*(?:[•\-*]|\d+[.)])\s+")
+# One line: the marker, the space after it and the first character of its text are on the line they
+# start, so a lone "-" above a paragraph (with or without spaces or a carriage return after it) is not
+# an item, and problems and repair count the same lines.
+_ITEM = re.compile(r"(?m)^[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+(?=\S)")
 
 
 class DraftingError(Exception):
@@ -236,6 +239,15 @@ def problems(text: str, publisher: Publisher, link: str, request: Request) -> li
 
 
 def clean(raw: str) -> str:
+    """The post text in a model's reply. Cleaned until nothing changes: removing one wrapper (a quote
+    pair, a backtick inside a tag) can leave another for the next pass."""
+    text = raw
+    while (cleaned := _clean_once(text)) != text:
+        text = cleaned
+    return text
+
+
+def _clean_once(raw: str) -> str:
     text = _THINK.sub("", raw).strip()
     text = re.sub(r"^```\w*\n|\n```$", "", text).strip()
     # Social posts are plain text: backticks and bold markers would show literally.
@@ -257,7 +269,7 @@ def repair(text: str, publisher: Publisher, link: str, request: Request) -> tupl
         done.append("removed emoji")
     if request.task != "digest":
         return text, done
-    lines = text.strip().splitlines()
+    lines = text.strip().split("\n")  # the lines _ITEM sees; other separators stay as the model wrote them
     dropped = 0
 
     def too_long(candidate: str) -> bool:
