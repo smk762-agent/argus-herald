@@ -168,3 +168,37 @@ def test_send_opens_only_http_and_https(url):
     client._opener = _Serves(_Response(AssertionError("never opened")))
     with pytest.raises(ValueError, match="https:// or http://"):
         client._send("GET", url, None, None, None)
+
+
+class _Socket:
+    """What http.client reads a response from: these bytes, then the connection closes."""
+
+    def __init__(self, raw: bytes):
+        self.raw = raw
+
+    def makefile(self, mode):
+        return io.BytesIO(self.raw)
+
+
+def _cut_short() -> http.client.HTTPResponse:
+    response = http.client.HTTPResponse(_Socket(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n" + b"x" * 10))
+    response.begin()
+    return response
+
+
+@pytest.mark.parametrize("limit", [None, 1000, 100])
+def test_a_body_cut_short_is_an_error_with_or_without_a_limit(limit):
+    client = HttpClient()
+    client._opener = _Serves(_cut_short())
+    with pytest.raises(HttpError) as caught:
+        client.request("GET", "https://example.org/x", limit=limit)
+    assert caught.value.status == 0
+
+
+def test_a_whole_body_within_the_limit_is_returned():
+    raw = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n" + b"x" * 10
+    response = http.client.HTTPResponse(_Socket(raw))
+    response.begin()
+    client = HttpClient()
+    client._opener = _Serves(response)
+    assert client.request("GET", "https://example.org/x", limit=100) == (200, b"x" * 10)

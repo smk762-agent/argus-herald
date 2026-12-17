@@ -160,6 +160,10 @@ class HttpClient:
                 payload = response.read(limit + 1)
                 if len(payload) > limit:
                     raise BodyTooLarge(method, url, limit)
+                # read(amount) returns what arrived when the connection closes early, where read()
+                # raises IncompleteRead: a body shorter than it said it was is cut short, not complete.
+                if declared.isdigit() and len(payload) < int(declared):
+                    raise HttpError(method, url, 0)
                 return response.status, payload
         except BodyTooLarge:
             raise
