@@ -4,7 +4,8 @@ succeeds, fails, hands off or dies mid-post, a gate whose deny-list can change, 
 After every step the store must agree with the model. Each action reads its draft fresh, as the UI and CLI do.
 
 Example tests cover the known paths one by one; this checks that no order of them breaks the rules:
-- a draft is sent to its platform at most once, unless that attempt failed or its run died
+- a draft is sent to its platform at most once, unless that attempt failed or its run died; after one that may
+  have posted anyway (no clear refusal, or a run that died), only when a person says it isn't out (retry_unknown)
 - ``rejected`` and ``published`` are final, and ``handed_off`` becomes ``published`` only through confirm
 - an edit applies only to a pending, approved or failed draft, and a draft back in review has no publish time
 - nothing is sent that the gate, as it stands at that moment, would refuse
@@ -104,6 +105,7 @@ class _Expected:
     claimed_at: datetime | None = None
     sends: int = 0  # times the platform was called for it
     retries_earned: int = 0  # attempts that failed or died: each allows one more send
+    ambiguous: bool = False  # the last attempt failed without a clear refusal: the post may be out
     out: bool = False  # posted, or handed to a person to post
 
 
@@ -371,22 +373,22 @@ class ReviewLifecycle(RuleBasedStateMachine):
         want.accepted.add(key)
         assert self.store.list_drafts() == before  # accepting a hit changes no draft's text or status
 
-    @rule(index=IDS, outcome=OUTCOMES)
-    def publish(self, index: int, outcome: str) -> None:
-        self._publish(self._any(index)[0], outcome)
+    @rule(index=IDS, outcome=OUTCOMES, retry=st.booleans())
+    def publish(self, index: int, outcome: str, retry: bool) -> None:
+        self._publish(self._any(index)[0], outcome, retry)
 
     @precondition(lambda self: self._where(self._sendable))
-    @rule(data=st.data(), outcome=OUTCOMES)
-    def publish_a_draft_that_may_go_out(self, data: st.DataObject, outcome: str) -> None:
-        self._publish(data.draw(st.sampled_from(self._where(self._sendable))), outcome)
+    @rule(data=st.data(), outcome=OUTCOMES, retry=st.booleans())
+    def publish_a_draft_that_may_go_out(self, data: st.DataObject, outcome: str, retry: bool) -> None:
+        self._publish(data.draw(st.sampled_from(self._where(self._sendable))), outcome, retry)
 
-    def _publish(self, draft_id: int, outcome: str) -> None:
+    def _publish(self, draft_id: int, outcome: str, retry: bool = False) -> None:
         want = self.model[draft_id]
         self.publisher.outcome = outcome
         draft = self.store.get(draft_id)
 
         def act() -> PublishResult:
-            return publish_draft(self.store, self.publisher, draft, {}, None, gate=self.gate)
+            return publish_draft(self.store, self.publisher, draft, {}, None, gate=self.gate, retry_unknown=retry)
 
         hits = self._open_hits(want)
         takeover = want.status == "publishing" and self._stale(want)
@@ -395,6 +397,9 @@ class ReviewLifecycle(RuleBasedStateMachine):
             if hits and (want.status in PUBLISHABLE or want.status == "publishing"):
                 with pytest.raises(PrivacyRefused):
                     act()
+            return
+        if (takeover or (want.status == "failed" and want.ambiguous)) and not retry:
+            self._refused(draft_id, act)  # the last attempt may be out: only a person who checked sends again
             return
         before = self.store.list_drafts()
         sends = len(self.publisher.calls)
@@ -406,7 +411,7 @@ class ReviewLifecycle(RuleBasedStateMachine):
         elif outcome in ("error", "refused"):
             with pytest.raises(ValueError if outcome == "error" else HttpError):
                 act()
-            want.status, want.claimed_at = "failed", None
+            want.status, want.claimed_at, want.ambiguous = "failed", None, outcome == "error"
             want.retries_earned += 1
             error = self.store.get(draft_id).error or ""
             # Only a clear refusal by the platform means the post is not out.

@@ -507,7 +507,9 @@ def test_two_confirms_racing_on_a_published_draft_keep_the_first_url(tmp_path, m
     store.close()
 
 
-def test_a_publish_result_that_cannot_be_recorded_queues_no_mint_report(tmp_path, monkeypatch):
+def test_a_post_that_went_out_while_the_draft_changed_is_still_recorded(tmp_path, monkeypatch):
+    """The post is live, so the draft is marked published with its URL even though another run
+    failed it meanwhile; left FAILED with no URL, it would be published again."""
     from argus_herald import workflow
     from argus_herald.models import FAILED, PUBLISHING, PublishResult
 
@@ -521,8 +523,76 @@ def test_a_publish_result_that_cannot_be_recorded_queues_no_mint_report(tmp_path
     queued = []
     monkeypatch.setattr(workflow, "_queue_mint_report", lambda _store, draft_id, at=None: queued.append(draft_id))
     publish_draft(store, Racing("api"), store.get(draft.id), {}, http, gate=load_gate({}))
-    assert queued == []
+    recorded = store.get(draft.id)
+    assert (recorded.status, recorded.external_id) == (PUBLISHED, "https://x.com/dragonhound3/status/9")
+    assert queued == [draft.id]
+    with pytest.raises(ReviewError):
+        publish_draft(store, Racing("api"), recorded, {}, http, gate=load_gate({}))
+    store.close()
+
+
+def test_a_result_is_not_written_over_another_runs_result(tmp_path):
+    from argus_herald.models import PUBLISHING, PublishResult
+
+    store, http, draft = _approved_twitter(tmp_path)
+
+    class Racing(TwitterPublisher):
+        def publish(self, locked, env, http):
+            store.transition(locked.id, (PUBLISHING,), PUBLISHED, external_id="https://x.com/dragonhound3/status/1")
+            return PublishResult(external_id="https://x.com/dragonhound3/status/2", detail="posted")
+
+    publish_draft(store, Racing("api"), store.get(draft.id), {}, http, gate=load_gate({}))
+    assert store.get(draft.id).external_id == "https://x.com/dragonhound3/status/1"
+    store.close()
+
+
+def test_a_claim_left_by_a_run_that_died_is_not_posted_again_unasked(tmp_path):
+    """The run may have died after the post went out: a person checks first and says so."""
+    from argus_herald.models import PUBLISHING, PublishResult
+    from argus_herald.workflow import STALE_PUBLISH
+
+    store, http, draft = _approved_twitter(tmp_path)
+    posts = []
+
+    class Api(TwitterPublisher):
+        def publish(self, locked, env, http):
+            posts.append(locked.id)
+            return PublishResult(external_id="https://x.com/dragonhound3/status/3", detail="posted")
+
+    store.transition(draft.id, (APPROVED,), PUBLISHING)
+    died = (datetime.now(UTC) - STALE_PUBLISH - timedelta(minutes=1)).isoformat()
+    store.conn.execute("UPDATE drafts SET updated_at = ? WHERE id = ?", (died, draft.id))
+    with pytest.raises(ReviewError, match="may have gone out"):
+        publish_draft(store, Api("api"), store.get(draft.id), {}, http, gate=load_gate({}))
+    assert posts == [] and store.get(draft.id).status == PUBLISHING
+    publish_draft(store, Api("api"), store.get(draft.id), {}, http, gate=load_gate({}), retry_unknown=True)
+    assert posts == [draft.id] and store.get(draft.id).status == PUBLISHED
+    store.close()
+
+
+@pytest.mark.parametrize(("status", "may_be_out"), [(0, True), (503, True), (401, False)])
+def test_a_failed_publish_that_may_be_out_is_not_retried_unasked(tmp_path, status, may_be_out):
+    from argus_herald.http import HttpError
+    from argus_herald.models import FAILED, PublishResult
+
+    store, http, draft = _approved_twitter(tmp_path)
+    outcomes = [HttpError("POST", "https://api.x.com/2/tweets", status)]
+
+    class Api(TwitterPublisher):
+        def publish(self, locked, env, http):
+            if outcomes:
+                raise outcomes.pop()
+            return PublishResult(external_id="https://x.com/dragonhound3/status/4", detail="posted")
+
+    with pytest.raises(HttpError):
+        publish_draft(store, Api("api"), store.get(draft.id), {}, http, gate=load_gate({}))
     assert store.get(draft.id).status == FAILED
+    if may_be_out:
+        with pytest.raises(ReviewError, match="may have gone out"):
+            publish_draft(store, Api("api"), store.get(draft.id), {}, http, gate=load_gate({}))
+        assert store.get(draft.id).status == FAILED
+    publish_draft(store, Api("api"), store.get(draft.id), {}, http, gate=load_gate({}), retry_unknown=may_be_out)
+    assert store.get(draft.id).status == PUBLISHED
     store.close()
 
 

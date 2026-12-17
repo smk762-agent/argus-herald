@@ -84,6 +84,7 @@ argus-herald edit 1        # $EDITOR; the draft returns to pending
 argus-herald approve 1
 argus-herald publish 1
 argus-herald publish --approved --dry-run
+argus-herald publish 1 --retry-unknown  # only after checking that a failed post isn't out
 argus-herald confirm 1 --url https://x.com/<user>/status/<id>   # after a manual post
 argus-herald baseline      # mark every current version seen, without drafting
 argus-herald reset --reject-pending [--before 2026-11-15] [--yes]
