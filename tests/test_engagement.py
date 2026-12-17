@@ -533,7 +533,9 @@ class DevTo:
         return 404, b"{}"
 
 
-def _devto_row(metrics):
+def _metric_rows(metrics):
+    """Every post_metrics row, not only dev.to's: the tests compare the whole list with one dev.to row, so a
+    row written for any other platform fails them too."""
     return metrics.conn.execute("SELECT platform, likes, replies, impressions FROM post_metrics").fetchall()
 
 
@@ -551,7 +553,7 @@ def test_devto_posts_without_a_key_get_reactions_and_comments(tmp_path):
     http = DevTo()
     report = collect_posts(metrics, http, T0 + timedelta(hours=2), env={})
     assert report.errors == [] and "not found" in report.skipped[0]
-    assert [tuple(r) for r in _devto_row(metrics)] == [("devto", 17, 4, None)]
+    assert [tuple(r) for r in _metric_rows(metrics)] == [("devto", 17, 4, None)]
     assert not any("/me/" in url for url, _h in http.calls)
 
 
@@ -562,7 +564,7 @@ def test_devto_views_need_the_key_and_are_read_once_per_run(tmp_path):
     http = DevTo()
     report = collect_posts(metrics, http, T0 + timedelta(hours=2), env={"DEVTO_API_KEY": "k"})
     assert report.errors == []
-    assert [tuple(r) for r in _devto_row(metrics)] == [("devto", 17, 4, 412)]
+    assert [tuple(r) for r in _metric_rows(metrics)] == [("devto", 17, 4, 412)]
     me = [h for url, h in http.calls if "/me/" in url]
     assert len(me) == 1 and me[0]["api-key"] == "k"
     assert all("api-key" not in h for url, h in http.calls if "/me/" not in url)  # the key only goes where needed
@@ -573,7 +575,7 @@ def test_a_refused_devto_key_costs_the_views_only(tmp_path):
     _broadcast(metrics, "devto", DEVTO_POST)
     report = collect_posts(metrics, DevTo(me_status=401), T0 + timedelta(hours=2), env={"DEVTO_API_KEY": "bad"})
     assert report.errors == [] and any("page views" in line for line in report.skipped)
-    assert [tuple(r) for r in _devto_row(metrics)] == [("devto", 17, 4, None)]
+    assert [tuple(r) for r in _metric_rows(metrics)] == [("devto", 17, 4, None)]
 
 
 def test_one_devto_article_that_fails_costs_only_its_own_sample(tmp_path):
@@ -583,7 +585,7 @@ def test_one_devto_article_that_fails_costs_only_its_own_sample(tmp_path):
     report = collect_posts(metrics, DevTo(broken=("broken-1",)), T0 + timedelta(hours=2), env={})
     assert report.errors == []
     assert any("broken-1" in line and "503" in line for line in report.skipped)
-    assert [tuple(r) for r in _devto_row(metrics)] == [("devto", 17, 4, None)]
+    assert [tuple(r) for r in _metric_rows(metrics)] == [("devto", 17, 4, None)]
 
 
 def test_devto_views_cut_off_at_the_page_cap_are_reported(tmp_path):
@@ -591,7 +593,7 @@ def test_devto_views_cut_off_at_the_page_cap_are_reported(tmp_path):
     _broadcast(metrics, "devto", DEVTO_POST)
     report = collect_posts(metrics, DevTo(me_full=True), T0 + timedelta(hours=2), env={"DEVTO_API_KEY": "k"})
     assert any("first 1000 articles" in line for line in report.skipped)
-    assert [tuple(r) for r in _devto_row(metrics)] == [("devto", 17, 4, 412)]  # what was read is kept
+    assert [tuple(r) for r in _metric_rows(metrics)] == [("devto", 17, 4, 412)]  # what was read is kept
 
 
 def test_one_mastodon_status_that_fails_costs_only_its_own_sample(tmp_path):

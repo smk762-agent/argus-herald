@@ -327,7 +327,6 @@ def test_a_wall_clock_step_back_does_not_hold_off_the_next_poll(tmp_path, monkey
     monkeypatch.setattr(cli, "cmd_poll", lambda *a: polls.append(1))
     for stage in ("_discover_daily", "_collect_daily", "_engagement_hourly", "_heartbeat", "_publish_due"):
         monkeypatch.setattr(cli, stage, lambda *a: None)
-    monkeypatch.setattr(cli, "_sleep_for", lambda *a: 0)
     monkeypatch.setattr(cli.time, "sleep", sleep)
     monkeypatch.setattr(cli.time, "time", lambda: wall[0])
     monkeypatch.setattr(cli.time, "monotonic", lambda: steady[0])
@@ -337,6 +336,8 @@ def test_a_wall_clock_step_back_does_not_hold_off_the_next_poll(tmp_path, monkey
         pass
     finally:
         store.close()
+    # The real _sleep_for runs: each wait is one interval on the monotonic clock, never stretched by the step back.
+    assert sleeps == [config.interval_seconds, config.interval_seconds]
     assert len(polls) == 2
 
 
