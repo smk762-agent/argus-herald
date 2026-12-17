@@ -626,6 +626,8 @@ def test_one_mastodon_status_that_fails_costs_only_its_own_sample(tmp_path):
         "https://intranet/@a/1",
         "https://nas.local/@a/1",
         "https://router.lan./@a/1",
+        "https://x.localhost/@a/1",
+        "https://localhost.localdomain/@a/1",
     ],
 )
 def test_a_logged_post_url_never_points_the_collector_at_a_local_host(url):

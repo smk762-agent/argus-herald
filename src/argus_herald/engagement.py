@@ -191,7 +191,11 @@ def _public_host(host: str) -> bool:
     last = host.rsplit(".", 1)[-1]
     # A name needs a dot and a top-level label that starts with a letter: "localhost", "intranet",
     # and numeric forms the resolver reads as an address (127.1, 0x7f.1) are not instances.
-    return "." in host and last[:1].isalpha() and not host.endswith(_LAN_SUFFIXES)
+    # *.localhost and localhost.localdomain resolve to loopback (RFC 6761, nss-myhostname, /etc/hosts).
+    return "." in host and last[:1].isalpha() and not host.endswith(_LAN_SUFFIXES + _LOOPBACK_SUFFIXES)
+
+
+_LOOPBACK_SUFFIXES = (".localhost", ".localdomain")
 
 
 def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list[dict], list[str]]:
