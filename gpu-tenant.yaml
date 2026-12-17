@@ -1,0 +1,25 @@
+# argus-iris GPU tenant manifest for argus-herald (#77). Validated by argus-cortex's TenantManifest
+# (argus_cortex.gpu_wire); unknown fields are refused. tests/test_drafting.py checks it validates
+# and matches the lease drafting.py takes.
+#
+# With drafting.backend openai_compatible, each model call holds one lease of the `draft` kind on
+# ollama:<the model called>. ARGUS_GPU_COORDINATOR (and cortex's other ARGUS_GPU_* variables) turn
+# leasing on; it is off by default. The broker coordinator finds this file in the working
+# directory (the image's /app), else set ARGUS_GPU_TENANT_MANIFEST. The anthropic and template
+# backends never lease.
+#
+# The target names the default model in docs/digests.md; a lease names the model actually called.
+# vram_mb is the whole footprint and model_mb the weights; the difference is the working set. No
+# residents: herald keeps nothing loaded of its own.
+tenant_version: "1.0"
+tenant: argus-herald
+description: Release broadcaster; writes the first draft of digest and headline posts on a local model.
+repo: smk762/argus-herald
+kinds:
+  - kind: draft
+    description: One drafting call (a digest or headline post, or its one retry).
+    target: "ollama:llama3.1:8b-instruct"
+    vram_mb: 6300                 # 32 layers x 150 MiB + 1500 MiB overhead (Q4_K_M)
+    model_mb: 4800                # 32 layers x 150 MiB
+    priority: batch               # a digest or announcement can wait for a person's work
+    preemptible: false

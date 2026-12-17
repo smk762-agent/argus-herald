@@ -47,6 +47,8 @@ def no_suite_settings(monkeypatch):
     # A developer's suite file or shell may name a real mint; tests never read either.
     monkeypatch.setenv("ARGUS_ENV_FILE", "off")
     monkeypatch.delenv("ARGUS_MINT_URL", raising=False)
+    for name in ("ARGUS_GPU_COORDINATOR", "ARGUS_GPU_BROKER_URL", "ARGUS_GPU_TENANT_MANIFEST"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

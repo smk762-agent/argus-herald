@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Drafting with a local model (`drafting.backend: openai_compatible`) takes an argus-cortex GPU lease
+  for each model call, so argus-iris can place it, queue it behind a person's work and make room for
+  the model. The committed `gpu-tenant.yaml` declares the `draft` kind (batch priority, not
+  preemptible). Off until `ARGUS_GPU_COORDINATOR` is set. A grant on another node moves the call
+  there, still only to this machine or the LAN; a refused or timed-out lease falls back to the
+  template. The `anthropic` and template backends take no lease.
+
 - A `v*` tag creates its GitHub Release after the version is on PyPI. The notes are this file's section
   for that version, and the wheel and sdist are attached. A tag with no section fails the job instead of
   publishing an empty Release. `v0.4.0` had none; it was added by hand.
