@@ -413,9 +413,14 @@ def test_the_poster_token_is_never_read_from_the_suite_file(tmp_path, monkeypatc
     draft_id = _handed_off(store, gate)
     confirmed = confirm(store, draft_id, "https://x.com/someone/status/5")
     _suite_file(tmp_path, monkeypatch, f"ARGUS_MINT_URL={BASE}\nARGUS_MINT_POSTER_TOKEN=from-the-suite-file\n")
+    sent_before = len(http.requests)
     note = mint.report_note(store, confirmed, {}, http)  # the address is found, the token is not
     assert "ARGUS_MINT_POSTER_TOKEN" in note and "next poll" in note
     assert not store.mint_report(draft_id)["reported_at"]
+    # Nothing went to mint with the suite file's token, and the token appears nowhere.
+    assert [method for method, _url in http.requests[sent_before:]] == [] and http.posted == []
+    assert "from-the-suite-file" not in note
+    assert "from-the-suite-file" not in repr(store.mint_report(draft_id))
 
 
 def test_the_attached_image_is_the_cleaned_copy_whose_hash_was_checked(tmp_path):
