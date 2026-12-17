@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Release announcements for any Python package: drafted from PyPI and GitHub, held for review, published to your channels."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [{ name = "smk762" }]
 keywords = [
     "release-announcements",
@@ -27,8 +27,8 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Build Tools",
     "Typing :: Typed",
 ]
@@ -82,7 +82,7 @@ packages = ["src/argus_herald"]
 testpaths = ["tests"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 120
 extend-exclude = ["src/argus_herald/_version.py"]
 
