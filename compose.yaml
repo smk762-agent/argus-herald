@@ -15,6 +15,12 @@ services:
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - argus-herald-data:/data
+      # /etc/argus/suite.env is root-owned, group argus (gid 8120), mode 640. Mount the
+      # directory, not the file: a file mount keeps the inode an editor replaced, and a
+      # host with no directory still starts (Docker creates it empty). Keep only suite.env there.
+      - /etc/argus:/etc/argus:ro
+    group_add:
+      - "8120" # argus: uid 10001 reads the suite file through this group
     read_only: true
     tmpfs:
       - /tmp
@@ -45,6 +51,9 @@ services:
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - argus-herald-data:/data
+      - /etc/argus:/etc/argus:ro
+    group_add:
+      - "8120" # argus: uid 10001 reads the suite file through this group
     read_only: true
     tmpfs:
       - /tmp

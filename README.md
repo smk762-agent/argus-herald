@@ -140,7 +140,7 @@ docker compose run --rm watcher drafts
 
 The review service is on `http://127.0.0.1:8787/` after `ARGUS_HERALD_UI_TOKEN` is set in `.env`. The watcher runs as uid 10001 with a read-only root filesystem. Config is mounted read-only. The queue is the volume compose created before the rename, `pip-release_pip-release-data`, so existing drafts carry over. Release images are published as `ghcr.io/smk762/argus-herald`. Secrets come from `.env`.
 
-To let the containers read the suite settings file, add [`compose.suite.yaml`](compose.suite.yaml) (`COMPOSE_FILE=compose.yaml:compose.suite.yaml` in `.env`). It mounts `${ARGUS_SUITE_ENV:-~/.config/argus/suite.env}` read-only at `/etc/argus/suite.env`; it is a separate file because a host without a suite file could not start with the mount in place. Known limit ([argus-cortex#218](https://github.com/smk762/argus-cortex/issues/218)): the containers run as uid 10001, which cannot open a mode-600 file it does not own, so today the mounted file has to be root-owned; otherwise it is ignored with a warning, and `ARGUS_MINT_URL` belongs in `.env`.
+Both services mount `/etc/argus` read-only and join group 8120 (`argus`), so they can read `/etc/argus/suite.env` (root-owned, mode 640). The directory is mounted, not the file, so a host without it still starts. `python -m argus_cortex.settings --container` prints the host steps, and `--as 10001:8120` checks the file against the image's user. [`compose.suite.yaml`](compose.suite.yaml) is only for a directory other than `/etc/argus` (`ARGUS_SUITE_DIR`, then `COMPOSE_FILE=compose.yaml:compose.suite.yaml`).
 
 Herald is not labelled for the suite directory (no `argus.peer` label), because its review UI is published on loopback only and has no health route.
 
