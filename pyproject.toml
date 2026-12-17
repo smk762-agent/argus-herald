@@ -34,13 +34,13 @@ classifiers = [
 ]
 dependencies = [
     "argus-cortex>=0.22.0,<0.23",  # hashing, timestamps, and peers (mint.py: ARGUS_MINT_URL from the suite file)
-    "Pillow>=10",
+    "Pillow>=10.0.1",  # CVE-2023-4863 (bundled libwebp heap overflow) fixed in 10.0.1; media.py decodes WebP
     "PyYAML>=6",
     "itsdangerous>=2",
     "jinja2>=3.1",
     "packaging>=22",
-    "python-multipart>=0.0.9",
-    "starlette>=0.41",
+    "python-multipart>=0.0.18",  # CVE-2024-53981 (multipart header ReDoS) fixed in 0.0.18
+    "starlette>=0.49.1",  # FileResponse Range-header DoS fixed in 0.49.1 (the UI serves media with it)
     "uvicorn>=0.32",
 ]
 
