@@ -540,7 +540,43 @@ def create_app(
         https_only=False,
         max_age=14 * 24 * 60 * 60,
     )
+    if not state["token"]:
+        app.add_middleware(_LoopbackHostOnly, allowed=_untokened_hosts(settings))
     return app
+
+
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _untokened_hosts(settings: Mapping[str, str]) -> frozenset[str]:
+    """The Host names a UI without a token answers: this machine's, and ARGUS_HERALD_UI_URL's."""
+    named = urlsplit((settings.get("ARGUS_HERALD_UI_URL") or "").strip()).hostname
+    return _LOOPBACK_NAMES | ({named.lower()} if named else set())
+
+
+class _LoopbackHostOnly:
+    """Without a token, only a request addressed to this machine by name is served.
+
+    A web page can make its own domain resolve to 127.0.0.1 (DNS rebinding). Its requests are then
+    same-origin, so it could read a CSRF token and post with it. Its requests carry its own name in
+    Host, so they are refused here. With a token set, the token is what keeps such a page out."""
+
+    def __init__(self, app, allowed: frozenset[str]) -> None:  # noqa: ANN001
+        self.app = app
+        self.allowed = allowed
+
+    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+        if scope["type"] in ("http", "websocket"):
+            raw = dict(scope["headers"]).get(b"host", b"").decode("latin-1")
+            try:
+                host = (urlsplit(f"//{raw}").hostname or "").rstrip(".")
+            except ValueError:
+                host = ""
+            if host not in self.allowed:
+                response = Response("This review UI only answers on this machine's own address.", status_code=400)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _session_secret(config: Config, settings: Mapping[str, str]) -> str:
