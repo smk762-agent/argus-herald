@@ -765,3 +765,10 @@ def test_with_a_token_any_host_reaches_the_login(tmp_path):
     app, _config = _app(tmp_path, token="tok")
     page = TestClient(app, follow_redirects=False).get("/", headers={"host": "herald.example:8787"})
     assert page.status_code == 303 and page.headers["location"] == "/login"
+
+
+def test_a_malformed_ui_url_still_starts_the_ui_on_loopback_names(tmp_path):
+    config = _config(tmp_path)
+    _seed(config)
+    app = create_app(config, _env() | {"ARGUS_HERALD_UI_URL": "http://[::1"})
+    assert TestClient(app).get("/drafts/1", headers={"host": "127.0.0.1:8787"}).status_code == 200

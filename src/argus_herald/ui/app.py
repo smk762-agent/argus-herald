@@ -550,7 +550,10 @@ _LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 
 def _untokened_hosts(settings: Mapping[str, str]) -> frozenset[str]:
     """The Host names a UI without a token answers: this machine's, and ARGUS_HERALD_UI_URL's."""
-    named = urlsplit((settings.get("ARGUS_HERALD_UI_URL") or "").strip()).hostname
+    try:
+        named = urlsplit((settings.get("ARGUS_HERALD_UI_URL") or "").strip()).hostname
+    except ValueError:  # malformed, such as "http://[::1": answer on the loopback names only
+        named = None
     return _LOOPBACK_NAMES | ({named.lower()} if named else set())
 
 
