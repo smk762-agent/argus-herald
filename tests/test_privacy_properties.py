@@ -237,12 +237,14 @@ def near_addresses(draw: st.DrawFn) -> str:
     """A valid address with one character swapped, dropped or added: a typo, which the checksum is for."""
     value = draw(valid_addresses)
     index = draw(st.integers(0, len(value) - 1))
-    char = draw(st.sampled_from(_ALPHABET + "0OIl "))
     how = draw(st.sampled_from(["swap", "drop", "add"]))
-    if how == "swap":
-        return value[:index] + char + value[index + 1 :]
     if how == "drop":
         return value[:index] + value[index + 1 :]
+    choices = _ALPHABET + "0OIl "
+    if how == "swap":
+        char = draw(st.sampled_from(choices.replace(value[index], "")))
+        return value[:index] + char + value[index + 1 :]
+    char = draw(st.sampled_from(choices))
     return value[:index] + char + value[index:]
 
 
@@ -261,3 +263,8 @@ def test_base58check_accepts_every_well_formed_address(payload: bytes) -> None:
     address = _ref_encode(payload + _checksum(payload))
     assert _ref_decode(address) == payload + _checksum(payload)  # the reference round-trips, so it can judge
     assert _base58check(address)
+
+
+@given(near_addresses())
+def test_base58check_rejects_every_near_address(candidate: str) -> None:
+    assert not _base58check(candidate)
