@@ -59,17 +59,11 @@ _PLATFORM_ALIASES = {
 }
 # Labels for platforms with no colour slot of their own (they share Other's).
 _UNSLOTTED_LABELS = {"devto": "dev.to", "dev.to": "dev.to"}
-_MASTODON_HINTS = ("mastodon", "mstdn", "fosstodon", "mapstodon", "hachyderm", "infosec.exchange", "toot")
-_SEARCH = (
-    "google.",
-    "bing.com",
-    "duckduckgo.com",
-    "search.brave.com",
-    "ecosia.org",
-    "kagi.com",
-    "yandex.",
-    "baidu.com",
-)
+# Matched against whole hostname labels or domains, never substrings: "tootsweet.com" isn't Mastodon.
+_MASTODON_LABELS = frozenset({"mastodon", "mstdn", "toot"})  # mastodon.social, mstdn.social, toot.community
+_MASTODON_DOMAINS = ("fosstodon.org", "mapstodon.space", "hachyderm.io", "infosec.exchange")
+_SEARCH_LABELS = frozenset({"google", "yandex"})  # any country domain: www.google.co.uk, yandex.ru
+_SEARCH_DOMAINS = ("bing.com", "duckduckgo.com", "search.brave.com", "ecosia.org", "kagi.com", "baidu.com")
 
 
 def platform_key(name: str) -> str:
@@ -102,7 +96,8 @@ def referrer_group(referrer: str, own_hosts: tuple[str, ...] = ()) -> str:
         return "twitter"
     if host in ("bsky.app", "bsky.social") or host.endswith(".bsky.app"):
         return "bluesky"
-    if any(h in host for h in _MASTODON_HINTS):
+    labels = host.split(".")
+    if _MASTODON_LABELS.intersection(labels) or _within(host, _MASTODON_DOMAINS):
         return "mastodon"
     if host in ("reddit.com", "redd.it") or host.endswith(".reddit.com"):
         return "reddit"
@@ -110,9 +105,13 @@ def referrer_group(referrer: str, own_hosts: tuple[str, ...] = ()) -> str:
         return "hn"
     if any(host == h or host.endswith("." + h) for h in own_hosts):
         return "site"
-    if any(s in host for s in _SEARCH) or host in ("google", "bing", "duckduckgo"):
+    if _SEARCH_LABELS.intersection(labels) or _within(host, _SEARCH_DOMAINS) or host in ("bing", "duckduckgo"):
         return "search"
     return "other"
+
+
+def _within(host: str, domains: tuple[str, ...]) -> bool:
+    return any(host == d or host.endswith("." + d) for d in domains)
 
 
 # ---- reading -----------------------------------------------------------------------------
