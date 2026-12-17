@@ -290,6 +290,10 @@ def test_free_slots_ignore_the_draft_being_rescheduled(
     sibling=st.one_of(st.none(), st.tuples(st.sampled_from(["approved", "pending", "published"]), minutes_away)),
     sibling_offset=st.integers(-60, 60),
 )
+# A post already out blocks every slot ahead (a gap longer than the lookahead), but the sibling's time only has to
+# clear drafts still scheduled: it is offered, not None.
+@example(schedule=Schedule(slots=((1, 8, 0),), min_gap_hours=24.0 * 7 * 52), now=datetime(2026, 11, 23, 9, tzinfo=UTC),
+         rows=[("x", "published", -60)], sibling=("approved", 120), sibling_offset=0)  # fmt: skip
 def test_choose_offers_a_time_after_the_lead_and_clear_of_the_platforms_other_drafts(
     store: Store, schedule: Schedule, now: datetime, rows: list, sibling: tuple[str, int] | None, sibling_offset: int
 ) -> None:
@@ -313,12 +317,13 @@ def test_choose_offers_a_time_after_the_lead_and_clear_of_the_platforms_other_dr
     when = choose(store, store.get(draft_id), schedule, now, schedules_by_platform)
     scheduled = _taken(made, "x", ("approved",))
     next_free = free_slots(store, "x", schedule, now, count=1, ignore=draft_id)
+    takes_shared = shared is not None and shared > now + LEAD and all(abs(shared - o) >= gap for o in scheduled)
     if when is None:
-        assert not next_free
+        # No time only when neither the sibling's shared time nor a free slot is open.
+        assert not takes_shared and not next_free
         return
     assert when > now + LEAD
     assert all(abs(when - other) >= gap for other in scheduled)
-    takes_shared = shared is not None and shared > now + LEAD and all(abs(shared - o) >= gap for o in scheduled)
     # With its post's other draft already scheduled it goes out with it (shifted by its own offset); otherwise
     # at the platform's next free slot, which also keeps its distance from posts already out.
     assert when == (shared if takes_shared else next_free[0])

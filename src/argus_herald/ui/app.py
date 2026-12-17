@@ -43,6 +43,7 @@ from argus_herald.workflow import (
     gate_hits,
     log_broadcast,
     media_problems,
+    outcome_unknown,
     publish_draft,
     reject,
     remove_media,
@@ -707,7 +708,15 @@ def _perform(store, publisher: Publisher, draft: Draft, form, action: str, state
         return "Accepted that hit for this draft."
     if action == "publish":
         client = state["http"] or HttpClient()
-        result = publish_draft(store, publisher, draft, state["env"], client, gate=_gate(state))
+        result = publish_draft(
+            store,
+            publisher,
+            draft,
+            state["env"],
+            client,
+            gate=_gate(state),
+            retry_unknown=form.get("retry_unknown") == "1",
+        )
         if result.handed_off:
             return f"{draft.label} is ready to post on {publisher.label}."
         return result.detail
@@ -747,6 +756,7 @@ def _draft_context(config: Config, draft: Draft, publisher: Publisher | None) ->
         "can_edit": draft.status in {PENDING, APPROVED, FAILED},
         "can_approve": draft.status == PENDING,
         "can_publish": draft.status in {APPROVED, FAILED, PUBLISHING},
+        "outcome_unknown": bool(publisher and outcome_unknown(publisher, draft)),
         "can_reject": draft.status not in {"rejected", "published"},
         "can_confirm": draft.status == HANDED_OFF,
         "can_add_url": draft.status == "published" and not draft.external_id and bool(publisher and publisher.manual),

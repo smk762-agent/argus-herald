@@ -1,6 +1,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta, timezone
 
+import pytest
 from starlette.testclient import TestClient
 
 from argus_herald import dashboard as d
@@ -46,6 +47,30 @@ def _broadcast(m, platform, at, url, post, **detail):
 
 def _at(day: date, hour=12):
     return datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("referrer", "group"),
+    [
+        ("mastodon.social", "mastodon"),
+        ("mstdn.social", "mastodon"),
+        ("toot.community", "mastodon"),
+        ("hachyderm.io", "mastodon"),
+        ("infosec.exchange", "mastodon"),
+        ("tootsweet.com", "other"),
+        ("notmastodon.example", "other"),
+        ("google.co.uk", "search"),
+        ("www.google.com", "search"),
+        ("Google", "search"),
+        ("yandex.ru", "search"),
+        ("search.brave.com", "search"),
+        ("notgoogle.example", "other"),
+        ("evilbing.com", "other"),
+        ("mykagi.com", "other"),
+    ],
+)
+def test_referrers_are_grouped_by_whole_host_labels_not_substrings(referrer, group):
+    assert d.referrer_group(referrer) == group
 
 
 def test_referrer_groups_and_platform_slots():

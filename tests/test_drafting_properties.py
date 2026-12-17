@@ -88,11 +88,15 @@ def test_cleaning_twice_is_cleaning_once(text: str) -> None:
 # Pinned (review of #90): a marker with only spaces, or a carriage return, after it is not an item.
 @example("- a\n- b\n- \n- d", TwitterPublisher(), "", "")
 @example("-\r\na\r\n-\r\nb\r\n-\r\nc\r\n-\r\nd", TwitterPublisher(), "", "")
+# Removing emoji can empty an item ("- 🚀" becomes "-"), which no drop accounts for: the baseline below.
+@example("- 🚀\n- a", TwitterPublisher(), "", "")
 def test_a_repaired_digest_lists_at_most_three_items(text: str, publisher: Publisher, link: str, opening: str) -> None:
     request = Request("digest", "facts", opening)
     repaired, done = repair(text, publisher, link, request)
     assert _items(repaired) <= MAX_ITEMS
     assert not any("items; list at most" in p for p in problems(repaired, publisher, link, request))
+    # The baseline is the same text after the steps a digest repair takes before dropping: a headline's
+    # repair is exactly those (emoji removal), so the difference counts only the items that were dropped.
     before = _items(repair(text, publisher, link, Request("headline", "facts", opening))[0].strip())
     dropped = before - _items(repaired)
     assert dropped >= 0
@@ -100,9 +104,16 @@ def test_a_repaired_digest_lists_at_most_three_items(text: str, publisher: Publi
 
 
 def test_a_marker_with_no_text_after_it_is_not_counted_or_dropped() -> None:
-    """Pinned (review of #90): three real items and an empty bullet are within the limit, on any line ending."""
+    """Pinned (review of #90): three real items and an empty bullet are within the limit, on any line ending;
+    and markers with only a carriage return after them are not items at all."""
     request = Request("digest", "facts", "")
-    for text in ("- a\n- b\n- \n- d", "- a\n- b\n-\t\n- d", "-\r\na\r\n-\r\nb\r\n-\r\nc\r\n-\r\nd"):
+    for text in (
+        "- a\n- b\n- \n- d",
+        "- a\n- b\n-\t\n- d",
+        "- a\r\n- b\r\n- \r\n- d",
+        "- a\r\n- b\r\n-\r\n- d",
+        "-\r\na\r\n-\r\nb\r\n-\r\nc\r\n-\r\nd",
+    ):
         assert not any("items; list at most" in p for p in problems(text, TwitterPublisher(), "", request))
         assert repair(text, TwitterPublisher(), "", request) == (text, [])
 

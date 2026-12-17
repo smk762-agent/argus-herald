@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Release announcements for any Python package: drafted from PyPI and GitHub, held for review, published to your channels."
 readme = "README.md"
 license = "MIT"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [{ name = "smk762" }]
 keywords = [
     "release-announcements",
@@ -27,20 +27,20 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Build Tools",
     "Typing :: Typed",
 ]
 dependencies = [
     "argus-cortex>=0.22.0,<0.23",  # hashing, timestamps, and peers (mint.py: ARGUS_MINT_URL from the suite file)
-    "Pillow>=10",
+    "Pillow>=10.0.1",  # CVE-2023-4863 (bundled libwebp heap overflow) fixed in 10.0.1; media.py decodes WebP
     "PyYAML>=6",
     "itsdangerous>=2",
     "jinja2>=3.1",
     "packaging>=22",
-    "python-multipart>=0.0.9",
-    "starlette>=0.41",
+    "python-multipart>=0.0.18",  # CVE-2024-53981 (multipart header ReDoS) fixed in 0.0.18
+    "starlette>=0.49.1",  # FileResponse Range-header DoS fixed in 0.49.1 (the UI serves media with it)
     "uvicorn>=0.32",
 ]
 
@@ -72,7 +72,7 @@ version-file = "src/argus_herald/_version.py"
 
 [tool.hatch.build.targets.sdist]
 # An allow-list: a local build must never pick up untracked notes or tests/bombadil/node_modules.
-only-include = ["src", "tests", "examples", "contrib", "docs", "README.md", "LICENSE", "config.example.yaml", ".env.example"]
+only-include = ["src", "tests", "examples", "contrib", "docs", "README.md", "CHANGELOG.md", "LICENSE", "config.example.yaml", ".env.example"]
 exclude = ["tests/bombadil/node_modules", "tests/bombadil/out", "**/__pycache__"]
 
 [tool.hatch.build.targets.wheel]
@@ -82,7 +82,7 @@ packages = ["src/argus_herald"]
 testpaths = ["tests"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 120
 extend-exclude = ["src/argus_herald/_version.py"]
 

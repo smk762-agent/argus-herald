@@ -232,6 +232,8 @@
     {% if can_publish %}
     <form method="post" action="/drafts/{{ draft.id }}/publish">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if outcome_unknown %}<p class="hint">The last publish may have gone out. Check {{ label }} before publishing again.</p>
+      <label class="check"><input type="checkbox" name="retry_unknown" value="1"> It isn't out: publish again</label>{% endif %}
       <button type="submit" class="primary"{% if blocked %} disabled title="{{ blocked_why }}"{% endif %}>Publish</button>
     </form>
     {% endif %}

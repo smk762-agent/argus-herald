@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote, urlparse
 
-from argus_herald.http import Http, HttpError, send_json
+from argus_herald.http import _LAN_SUFFIXES, Http, HttpError, send_json
 
 CHECKPOINTS = (timedelta(hours=1), timedelta(hours=24), timedelta(hours=72), timedelta(days=7))
 BSKY = "https://public.api.bsky.app/xrpc"
@@ -172,9 +173,29 @@ def mastodon_ref(url: str) -> tuple[str, str] | None:
         parsed.port  # noqa: B018 - raises ValueError for a port that isn't a number
     except ValueError:
         return None
+    if not _public_host(parsed.hostname):
+        return None
     host = parsed.netloc.rsplit("@", 1)[-1]  # keeps the port and an IPv6 literal's brackets, drops userinfo
     match = _MASTODON_ID.match(parsed.path)
     return (f"https://{host}", match.group(1)) if match else None
+
+
+def _public_host(host: str) -> bool:
+    """False for a host that names this machine or a private network: the instance is fetched from the
+    post's own URL, so a logged URL must not point the collector at a local service."""
+    host = host.lower().rstrip(".")
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        pass
+    last = host.rsplit(".", 1)[-1]
+    # A name needs a dot and a top-level label that starts with a letter: "localhost", "intranet",
+    # and numeric forms the resolver reads as an address (127.1, 0x7f.1) are not instances.
+    # *.localhost and localhost.localdomain resolve to loopback (RFC 6761, nss-myhostname, /etc/hosts).
+    return "." in host and last[:1].isalpha() and not host.endswith(_LAN_SUFFIXES + _LOOPBACK_SUFFIXES)
+
+
+_LOOPBACK_SUFFIXES = (".localhost", ".localdomain")
 
 
 def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list[dict], list[str]]:

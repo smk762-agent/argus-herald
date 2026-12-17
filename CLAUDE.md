@@ -8,7 +8,7 @@ Guidance for AI agents working in this repo. Human-facing usage lives in [README
 
 The Argus suite's release broadcaster, usable by any maintainer: it polls PyPI (and GitHub Releases, feeds and digests), drafts one announcement per platform, holds every draft for a person to approve, then publishes or hands off. It also records adoption and engagement metrics and shows them on a dashboard.
 
-Herald uses argus-cortex for small shared helpers only (`hashing`, `timestamps`, `peers`) and mostly reads only public PyPI and GitHub data about the other Argus services. The one wire contract is with argus-mint (`mint.py`): `GET /posts/ready`, the draft image, and `POST /drafts/{id}/posted`. Mint's address is `ARGUS_MINT_URL` from `.env`, else from the suite file (`peer_url("mint")`); every token (platforms, `ARGUS_MINT_POSTER_TOKEN`) is read from herald's own environment only, never from the suite file.
+Herald uses argus-cortex for small shared helpers only (`hashing`, `timestamps`, `peers`) and mostly reads only public PyPI and GitHub data about the other Argus services. The one wire contract is with argus-mint (`mint.py`): `GET /posts/ready`, the draft image, and `POST /drafts/{id}/posted`. Mint's address is `ARGUS_MINT_URL` from `.env`, else from the suite file (`peer_url("mint")`, which reads the file itself). Do not call `settings.apply()`: it would copy every suite value into the environment the publishers see, and herald reads no other shared value straight from `os.environ`. Every token (platforms, `ARGUS_MINT_POSTER_TOKEN`) is read from herald's own environment only, never from the suite file. Compose mounts `/etc/argus` read-only and adds group 8120 so uid 10001 can read `/etc/argus/suite.env`.
 
 ## Argus suite
 <!-- argus-suite: keep this block; argus-ci checks for it -->
@@ -52,6 +52,7 @@ Run one test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
 ## Conventions & gotchas
 
 - **Versioning is git-tag-derived** (`hatch-vcs`). Never hand-edit a version; `src/argus_herald/_version.py` is generated (gitignored). Tag `vX.Y.Z` to release.
+- **Changelog.** A user-facing change gets a line under `## [Unreleased]` in `CHANGELOG.md`. A release renames that section to `## [X.Y.Z] - YYYY-MM-DD`; the tag's GitHub Release is that section.
 - **Tests never read the real deny-list.** `tests/conftest.py` points `ARGUS_HERALD_OPSEC_DENYLIST` at a fixture; keep it that way, and never print a deny-list's contents.
 - **Nothing private in committed files:** no LAN addresses or hostnames (they go in `.env`), no home paths. The privacy gate checks drafts for the same things.
 - Publishing is always behind a person's approval. Don't add a path that posts without one.
@@ -63,4 +64,4 @@ Run one test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
 
 ## CI / release
 
-CI runs via the shared [`argus-ci`](https://github.com/smk762/argus-ci) reusable workflow, plus the Bombadil `ui-properties` job. Release publishes to PyPI (OIDC trusted publishing) + GHCR on `v*` tags.
+CI runs via the shared [`argus-ci`](https://github.com/smk762/argus-ci) reusable workflow, plus the Bombadil `ui-properties` job. Release publishes to PyPI (OIDC trusted publishing) and GHCR on `v*` tags, then opens the GitHub Release from that version's `CHANGELOG.md` section.
