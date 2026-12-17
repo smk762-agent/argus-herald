@@ -12,6 +12,7 @@ time, and gets a note.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
@@ -22,6 +23,8 @@ from pathlib import Path
 from argus_herald.config import Schedule
 from argus_herald.models import Draft
 from argus_herald.store import Store
+
+log = logging.getLogger(__name__)
 
 LOOKAHEAD_WEEKS = 8
 LEAD = timedelta(minutes=5)  # never schedule closer than this to now
@@ -101,6 +104,7 @@ def publish_due(
     store: Store, publishers: dict, schedules: dict[str, Schedule], env, http, gate, now: datetime
 ) -> list[DueResult]:
     """Publish or hand off every approved draft whose time has come."""
+    from argus_herald.http import HttpError
     from argus_herald.workflow import ReviewError, publish_draft
 
     results: list[DueResult] = []
@@ -126,8 +130,12 @@ def publish_due(
             continue
         try:
             result = publish_draft(store, publisher, draft, env, http, gate=gate)
-        except (ReviewError, OSError, ValueError) as exc:
+        except (ReviewError, OSError, ValueError, HttpError) as exc:
             results.append(DueResult("failed", draft, str(exc)))
+            continue
+        except Exception as exc:  # a publisher's own bug costs its draft alone, not the drafts after it
+            log.exception("Scheduled draft %s failed to publish", draft.id)
+            results.append(DueResult("failed", draft, f"{type(exc).__name__}: {exc}"))
             continue
         results.append(DueResult("handed_off" if result.handed_off else "published", draft, result.detail))
     return results

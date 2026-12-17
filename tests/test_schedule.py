@@ -104,6 +104,39 @@ def test_publish_due_hands_off_posts_and_skips_missed(tmp_path, gate):
     store.close()
 
 
+def test_one_due_draft_failing_does_not_stop_the_rest(tmp_path, gate):
+    """A timeout (HttpError) or a publisher's own bug costs that draft alone: the drafts after it are
+    still published, and every result is reported."""
+    from argus_herald.http import HttpError
+
+    class TimesOut(TwitterPublisher):
+        def publish(self, draft, env, http):
+            raise HttpError("POST", "https://api.x.com/2/tweets", 0)
+
+    class Broken(DiscordPublisher):
+        def publish(self, draft, env, http):
+            raise KeyError("id")
+
+    store = Store(tmp_path / "s.sqlite")
+    made = {}
+    for minutes, platform in ((30, "twitter"), (20, "discord"), (10, "patreon")):
+        made[platform], _ = store.add_draft(
+            project="p", version="1", platform=platform, title="t", body="hello", link="l"
+        )
+        store.transition(made[platform], ("pending",), "approved")
+        store.set_publish_at(made[platform], iso(NOW - timedelta(minutes=minutes)))
+    pubs = {"twitter": TimesOut("api"), "discord": Broken(), "patreon": PatreonPublisher()}
+    results = publish_due(store, pubs, {}, {}, None, gate, NOW)
+    assert [(r.draft.platform, r.kind) for r in results] == [
+        ("twitter", "failed"),
+        ("discord", "failed"),
+        ("patreon", "handed_off"),
+    ]
+    assert "HTTP" in results[0].detail and "KeyError" in results[1].detail
+    assert [store.get(made[p]).status for p in ("twitter", "discord", "patreon")] == ["failed", "failed", "handed_off"]
+    store.close()
+
+
 def test_cli_schedule_commands(tmp_path, capsys):
     from argus_herald.cli import main
 
