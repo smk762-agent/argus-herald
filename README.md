@@ -152,7 +152,7 @@ make test    # pytest
 make lint    # ruff check and format --check, pinned to the suite's ruff
 ```
 
-CI runs the suite's shared [`argus-ci`](https://github.com/smk762/argus-ci) workflow (ruff, pytest on Python 3.11 and 3.12, build) plus the Bombadil job below. Tooling comes from [`argus-pkg-template`](https://github.com/smk762/argus-pkg-template): `uvx copier update` pulls its changes.
+CI runs the suite's shared [`argus-ci`](https://github.com/smk762/argus-ci) workflow (ruff, pytest on Python 3.12 and 3.13, build) plus the Bombadil job below. Tooling comes from [`argus-pkg-template`](https://github.com/smk762/argus-pkg-template): `uvx copier update` pulls its changes.
 
 Some tests are property tests ([Hypothesis](https://hypothesis.readthedocs.io/)): the privacy gate, text fitting, changelog and feed reading, OAuth signing, publish times, and a model of the draft review lifecycle (`tests/test_*_properties.py`, `tests/test_review_lifecycle_model.py`). CI runs a fixed set of examples, a local run tries new ones, and `HYPOTHESIS_PROFILE=deep` runs thousands per test. An input that fails is pinned in the test as an `@example` with its fix.
 
