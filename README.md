@@ -72,7 +72,7 @@ argus-herald ui
 
 That listens on `http://127.0.0.1:8787/`. Drafts are grouped by release. You can edit the text, approve or reject it, and publish from the same page. Saving an edit puts the draft back to pending. For X, Publish shows **Open in X** and **Copy text**. For Patreon, it shows the title and HTML to paste. After posting, paste the post's URL and press “I published this on …”. A post confirmed without a URL can have one added later from the same page.
 
-Set `ARGUS_HERALD_UI_TOKEN` when the UI is reachable beyond your own machine. Docker’s review service listens inside the container on all interfaces and publishes only `127.0.0.1:8787` on the host, so it requires that token. `ARGUS_HERALD_UI_URL` is included in the optional review webhook and printed after `poll` when new drafts appear.
+Without `ARGUS_HERALD_UI_TOKEN`, the UI answers only requests addressed to `127.0.0.1`, `localhost` or `::1` (or the host in `ARGUS_HERALD_UI_URL`), and every form carries a CSRF token. A web page open in your browser therefore can't approve or publish through it, even one whose domain is made to resolve to your machine. Anyone with an account on the machine can still use it. Set the token on a shared machine, and whenever the UI is reachable beyond your own machine. Docker’s review service listens inside the container on all interfaces and publishes only `127.0.0.1:8787` on the host, so it requires that token. `ARGUS_HERALD_UI_URL` is included in the optional review webhook and printed after `poll` when new drafts appear.
 
 The same actions are available from the shell:
 

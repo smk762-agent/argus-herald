@@ -261,6 +261,7 @@ def _app(tmp_path, token=""):
     config.store_path = tmp_path / "state.sqlite"
     env = {
         "ARGUS_HERALD_UI_SECRET": "s",
+        "ARGUS_HERALD_UI_URL": "http://testserver/",  # the name TestClient sends in Host
         "ARGUS_HERALD_OPSEC_DENYLIST": os.environ["ARGUS_HERALD_OPSEC_DENYLIST"],
         "AI_AUDIT_OPSEC_DENYLIST": os.environ["AI_AUDIT_OPSEC_DENYLIST"],
     }

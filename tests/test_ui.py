@@ -59,6 +59,7 @@ def _env(token: str = "") -> dict:
 
     env = {
         "ARGUS_HERALD_UI_SECRET": "test-secret",
+        "ARGUS_HERALD_UI_URL": "http://testserver/",  # the name TestClient sends in Host
         "ARGUS_HERALD_OPSEC_DENYLIST": os.environ["ARGUS_HERALD_OPSEC_DENYLIST"],
         "AI_AUDIT_OPSEC_DENYLIST": os.environ["AI_AUDIT_OPSEC_DENYLIST"],
     }
@@ -731,6 +732,46 @@ def test_an_unknown_action_is_refused_before_any_edit_is_stored(tmp_path):
         assert (after.body, after.edited) == (draft.body, draft.edited)
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(
+    ("host", "served"),
+    [
+        ("127.0.0.1:8787", True),
+        ("localhost:8787", True),
+        ("[::1]:8787", True),
+        ("testserver", True),
+        ("rebound.example:8787", False),
+        ("127.0.0.1.rebound.example", False),
+        ("", False),
+    ],
+)
+def test_without_a_token_only_this_machines_own_names_are_answered(tmp_path, host, served):
+    """DNS rebinding: a page whose own name now resolves to 127.0.0.1 sends that name in Host."""
+    app, _config = _app(tmp_path)
+    client = TestClient(app)
+    page = client.get("/drafts/1", headers={"host": host})
+    assert (page.status_code == 200) is served
+    if not served:
+        csrf = _csrf(client.get("/drafts/1").text)
+        refused = client.post("/drafts/1/approve", data={"csrf": csrf}, headers={"host": host})
+        assert refused.status_code == 400
+        store = Store(_config.store_path)
+        assert store.get(1).status == "pending"
+        store.close()
+
+
+def test_with_a_token_any_host_reaches_the_login(tmp_path):
+    app, _config = _app(tmp_path, token="tok")
+    page = TestClient(app, follow_redirects=False).get("/", headers={"host": "herald.example:8787"})
+    assert page.status_code == 303 and page.headers["location"] == "/login"
+
+
+def test_a_malformed_ui_url_still_starts_the_ui_on_loopback_names(tmp_path):
+    config = _config(tmp_path)
+    _seed(config)
+    app = create_app(config, _env() | {"ARGUS_HERALD_UI_URL": "http://[::1"})
+    assert TestClient(app).get("/drafts/1", headers={"host": "127.0.0.1:8787"}).status_code == 200
 
 
 def test_a_publish_that_may_be_out_asks_before_publishing_again(tmp_path, monkeypatch):
