@@ -10,8 +10,9 @@ from packaging.version import Version
 PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 # The first release with each fix: the review UI parses forms (python-multipart) and serves media
-# with FileResponse (starlette).
+# with FileResponse (starlette); media.py decodes attached and mint images, WebP included (Pillow).
 PATCHED = {
+    "Pillow": Version("10.0.1"),  # CVE-2023-4863: bundled libwebp heap overflow
     "python-multipart": Version("0.0.18"),  # CVE-2024-53981: multipart header parsing ReDoS
     "starlette": Version("0.49.1"),  # FileResponse Range header DoS
 }
