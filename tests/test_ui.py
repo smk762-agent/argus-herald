@@ -731,3 +731,28 @@ def test_an_unknown_action_is_refused_before_any_edit_is_stored(tmp_path):
         assert (after.body, after.edited) == (draft.body, draft.edited)
     finally:
         store.close()
+
+
+def test_a_publish_that_may_be_out_asks_before_publishing_again(tmp_path, monkeypatch):
+    from argus_herald.models import PublishResult
+    from argus_herald.ui import app as ui_app
+
+    app, config = _app(tmp_path)
+    store = Store(config.store_path)
+    store.conn.execute("UPDATE drafts SET status = 'failed' WHERE id = 1")
+    store.close()
+    client = TestClient(app)
+    assert "It isn't out: publish again" not in client.get("/drafts/1").text
+    monkeypatch.setattr(ui_app, "outcome_unknown", lambda publisher, draft: True)
+    page = client.get("/drafts/1")
+    assert 'name="retry_unknown" value="1"' in page.text
+    asked = []
+
+    def publish(store, publisher, draft, env, http, *, gate, retry_unknown=False):
+        asked.append(retry_unknown)
+        return PublishResult(external_id=None, detail="Posted")
+
+    monkeypatch.setattr(ui_app, "publish_draft", publish)
+    client.post("/drafts/1/publish", data={"csrf": _csrf(page.text)}, follow_redirects=True)
+    client.post("/drafts/1/publish", data={"csrf": _csrf(page.text), "retry_unknown": "1"}, follow_redirects=True)
+    assert asked == [False, True]

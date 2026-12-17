@@ -26,6 +26,7 @@ from argus_herald.models import (
     POST_KINDS,
     PUBLISHED,
     PUBLISHING,
+    REJECTED,
     Draft,
     Post,
     PublishResult,
@@ -778,7 +779,11 @@ def publish_draft(
     *,
     gate: Gate,
     dry_run: bool = False,
+    retry_unknown: bool = False,
 ) -> PublishResult:
+    """Publish an approved draft. A draft whose last attempt may have posted (it failed in a way that
+    doesn't say nothing went out, or a run died holding its claim) is published again only with
+    retry_unknown: a person has looked and the post isn't there. Without it, it could go out twice."""
     if draft.status not in (APPROVED, FAILED, PUBLISHING):
         raise ReviewError(f"Draft {draft.id} is {draft.status}. Approve it before publishing.")
     # Checked again here: the deny-list or config may have changed since approval.
@@ -794,6 +799,12 @@ def publish_draft(
         raise ReviewError(
             f"Draft {draft.id} is already being published. If that run died, it can be published again "
             f"{int(STALE_PUBLISH.total_seconds() // 60)} minutes after it started."
+        )
+    if not retry_unknown and outcome_unknown(publisher, draft):
+        raise ReviewError(
+            f"Draft {draft.id}'s last publish may have gone out on {draft.platform}. Check there first: "
+            "if it is out, reject this draft; if it isn't, publish again with retry_unknown "
+            '(argus-herald publish --retry-unknown, or tick "It isn\'t out" in the review UI).'
         )
     sources = (PUBLISHING,) if draft.status == PUBLISHING else (APPROVED, FAILED)
     locked = store.transition(draft.id, sources, PUBLISHING, expect=_claim_check(draft), error=None)
@@ -816,8 +827,21 @@ def publish_draft(
         error=None,
         note=result.detail if result.handed_off else locked.note,
     )
+    if done is None and not result.handed_off:
+        # The post is out but the draft moved on meanwhile (another run failed or took over the claim,
+        # or a person rejected it). The post is still recorded, or it would look unpublished and be
+        # posted again; only a draft that already holds a result of its own is left alone.
+        done = store.transition(
+            draft.id,
+            (PENDING, APPROVED, FAILED, PUBLISHING, REJECTED),
+            PUBLISHED,
+            external_id=result.external_id,
+            error=None,
+        )
+        if done is not None:
+            log.warning("Draft %s changed while it was being published; recorded its post anyway", draft.id)
     if done is None:
-        # The post is out but the draft moved on meanwhile; keep its id in the log so it isn't lost.
+        # Nothing could be recorded; keep the post's id in the log so it isn't lost.
         log.error(
             "Draft %s went out (%s) but changed while it was being published, so it wasn't marked %s",
             draft.id,
@@ -829,6 +853,19 @@ def publish_draft(
     return result
 
 
+def outcome_unknown(publisher: Publisher, draft: Draft) -> bool:
+    """True when the draft's last publish may have posted: it failed without a clear refusal, or the
+    run holding its claim died (a stale publishing claim). A manual publisher never posts itself."""
+    if publisher.manual:
+        return False
+    if draft.status == PUBLISHING:
+        return _stale_claim(draft)
+    return draft.status == FAILED and _MAY_BE_OUT in (draft.error or "")
+
+
+_MAY_BE_OUT = "the post may have gone out anyway"
+
+
 def _publish_error(draft: Draft, exc: Exception) -> str:
     """The error kept on a FAILED draft. Only a 4xx is a clear refusal; after a timeout, a dropped
     connection, a 5xx or an answer that couldn't be read, the post may be out, and publishing again
@@ -836,7 +873,7 @@ def _publish_error(draft: Draft, exc: Exception) -> str:
     text = str(exc)
     if isinstance(exc, HttpError) and 400 <= exc.status < 500:
         return text[:500]
-    return f"{text[:300]} (the post may have gone out anyway: check {draft.platform} before publishing again)"
+    return f"{text[:300]} ({_MAY_BE_OUT}: check {draft.platform} before publishing again)"
 
 
 def _queue_mint_report(store: Store, draft_id: int, at: str | None = None) -> None:

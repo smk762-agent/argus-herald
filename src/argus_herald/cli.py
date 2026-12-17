@@ -127,7 +127,9 @@ def _dispatch(args: argparse.Namespace, config: Config, store: Store) -> int:
     if args.command == "reject":
         return cmd_reject(store, _ids(args, store), args.note)
     if args.command == "publish":
-        return cmd_publish(config, store, by_id, http, _ids(args, store), args.dry_run, _gate(config))
+        return cmd_publish(
+            config, store, by_id, http, _ids(args, store), args.dry_run, _gate(config), args.retry_unknown
+        )
     if args.command == "media":
         return cmd_media(config, store, args)
     if args.command == "clips":
@@ -1173,6 +1175,7 @@ def cmd_publish(
     ids: list[int],
     dry_run: bool,
     gate: Gate,
+    retry_unknown: bool = False,
 ) -> int:
     failed = False
     for draft_id in ids:
@@ -1186,7 +1189,7 @@ def cmd_publish(
             print()
             continue
         try:
-            result = publish_draft(store, publisher, draft, os.environ, http, gate=gate)
+            result = publish_draft(store, publisher, draft, os.environ, http, gate=gate, retry_unknown=retry_unknown)
         except (ReviewError, OSError, ValueError, HttpError) as exc:
             print(f"Draft {draft_id} failed: {exc}", file=sys.stderr)
             failed = True
@@ -1315,6 +1318,11 @@ def _parser() -> argparse.ArgumentParser:
     publish.add_argument("--post", help="Every draft of one post, by post key")
     publish.add_argument("--approved", action="store_true", help="Every approved draft")
     publish.add_argument("--dry-run", action="store_true", help="Print the post and do not send it")
+    publish.add_argument(
+        "--retry-unknown",
+        action="store_true",
+        help="Publish again a draft whose last attempt may have gone out (check the platform first)",
+    )
 
     logb = sub.add_parser("log-broadcast", help="Record a post made outside herald (Reddit, HN, YouTube, ...)")
     logb.add_argument("--platform", help="Short name: reddit, hn, youtube, newsletter, x, ...")
