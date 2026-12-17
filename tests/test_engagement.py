@@ -361,7 +361,7 @@ def test_mastodon_ref_keeps_the_port_and_ipv6_brackets():
     from argus_herald.engagement import mastodon_ref
 
     assert mastodon_ref("https://social.example:8443/@user/123") == ("https://social.example:8443", "123")
-    assert mastodon_ref("https://[::1]:8443/@user/5") == ("https://[::1]:8443", "5")
+    assert mastodon_ref("https://[2001:4860::8888]:8443/@user/5") == ("https://[2001:4860::8888]:8443", "5")
     assert mastodon_ref("https://name:pw@social.example/@user/123") == ("https://social.example", "123")
     assert mastodon_ref("https://social.example:port/@user/123") is None
 
@@ -612,3 +612,31 @@ def test_one_mastodon_status_that_fails_costs_only_its_own_sample(tmp_path):
     assert any("113000000000000002" in line and "429" in line for line in report.skipped)
     rows = metrics.conn.execute("SELECT external_id, likes FROM post_metrics").fetchall()
     assert [tuple(r) for r in rows] == [(TOOT, 5)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://localhost/@a/1",
+        "https://127.0.0.1/@a/1",
+        "https://[::1]:8443/@a/1",
+        "https://169.254.169.254/@a/1",
+        "https://10.0.0.5/@a/1",
+        "https://192.168.1.20:8443/@a/1",
+        "https://127.1/@a/1",
+        "https://0x7f.1/@a/1",
+        "https://intranet/@a/1",
+        "https://nas.local/@a/1",
+        "https://router.lan./@a/1",
+        "https://x.localhost/@a/1",
+        "https://localhost.localdomain/@a/1",
+    ],
+)
+def test_a_logged_post_url_never_points_the_collector_at_a_local_host(url):
+    """The instance is fetched from the post's own URL: a local or private host is not sampled."""
+    from argus_herald.engagement import Post, mastodon_samples
+
+    assert mastodon_ref(url) is None
+    http = Fake()
+    rows, problems = mastodon_samples(http, [Post("mastodon", url, T0)], T0)
+    assert rows == [] and http.calls == [] and "can't read a status id" in problems[0]
