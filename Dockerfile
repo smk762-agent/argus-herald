@@ -23,8 +23,10 @@ ENV SETUPTOOLS_SCM_PRETEND_VERSION=$VERSION
 
 COPY pyproject.toml README.md ./
 COPY src ./src
+# The GPU tenant manifest, found in the working directory when ARGUS_GPU_COORDINATOR=broker.
+COPY gpu-tenant.yaml ./
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[gpu]"
 
 USER app
 VOLUME /data

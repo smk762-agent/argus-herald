@@ -292,3 +292,124 @@ def test_a_200_with_the_wrong_shape_is_a_drafting_error(payload):
 
     with pytest.raises(DraftingError, match="unexpected response"):
         OpenAICompatible(Odd(), "http://localhost:1/v1", "m").generate("system", "prompt")
+
+
+# ---- GPU lease (#77) ------------------------------------------------------------------------
+
+
+class Coordinator:
+    """Records each lease: its options, and whether it was released and how."""
+
+    name = "test"
+
+    def __init__(self, base_url=None, refuse=None):
+        self.base_url, self.refuse, self.leases = base_url, refuse, []
+
+    def lease(self, **options):
+        import contextlib
+
+        from argus_cortex.gpu import GpuLease
+
+        @contextlib.contextmanager
+        def held():
+            if self.refuse:
+                raise self.refuse
+            record = {"options": options, "released": None}
+            self.leases.append(record)
+            try:
+                yield GpuLease(via="broker", base_url=self.base_url)
+            except BaseException:
+                record["released"] = "failed"
+                raise
+            record["released"] = "ok"
+
+        return held()
+
+
+class Seen(Chat):
+    def request(self, method, url, body=None, headers=None):
+        self.urls = [*getattr(self, "urls", []), url]
+        self.keyed = "Authorization" in (headers or {})
+        return super().request(method, url, body, headers)
+
+
+def test_local_draft_takes_one_lease_and_releases_it():
+    from argus_herald import drafting
+
+    gpu = Coordinator()
+    req = Request("digest", "facts", OPENING)
+    assert draft(OpenAICompatible(Chat(GOOD), "http://localhost/v1", "nemo", gpu=gpu), x(), req, "", None) == GOOD
+    assert len(gpu.leases) == 1 and gpu.leases[0]["released"] == "ok"
+    assert gpu.leases[0]["options"] == {
+        "caller": "argus-herald",
+        "kind": drafting.GPU_KIND,
+        "target": "ollama:nemo",
+        "min_vram_mb": drafting.GPU_VRAM_MB,
+        "model_mb": drafting.GPU_MODEL_MB,
+        "priority": "batch",
+        "preemptible": False,
+    }
+    gpu = Coordinator()
+    with pytest.raises(DraftingError, match="HTTP 500"):
+        draft(OpenAICompatible(Chat(status=500), "http://localhost/v1", "m", gpu=gpu), x(), req, "", None)
+    assert [lease["released"] for lease in gpu.leases] == ["failed"]
+
+
+def test_lease_node_refusal_and_timeout():
+    from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
+
+    chat = Seen(GOOD)
+    node = Coordinator("http://192.168.0.7:11434/")
+    backend = OpenAICompatible(chat, "http://localhost:11434/v1", "m", "key", gpu=node)
+    draft(backend, x(), Request("digest", "facts", OPENING), "", None)
+    assert chat.urls == ["http://192.168.0.7:11434/v1/chat/completions"] and not chat.keyed
+    chat = Seen(GOOD)
+    OpenAICompatible(chat, "http://localhost:11434/v1", "m", "key", gpu=Coordinator()).generate("s", "p")
+    assert chat.urls == ["http://localhost:11434/v1/chat/completions"] and chat.keyed
+    chat = Seen(GOOD)
+    OpenAICompatible(chat, "http://localhost/v1", "m", gpu=Coordinator("https://gpu2.lan")).generate("s", "p")
+    assert chat.urls == ["https://gpu2.lan/v1/chat/completions"]
+    for node in ("http://example.com:11434", "https://example.com", "http://169.254.169.254", "ftp://localhost"):
+        chat = Seen(GOOD)
+        gpu = Coordinator(node)
+        with pytest.raises(DraftingError, match="isn't on this machine or the LAN"):
+            OpenAICompatible(chat, "http://localhost/v1", "m", gpu=gpu).generate("s", "p")
+        assert not getattr(chat, "urls", None) and gpu.leases[0]["released"] == "failed"
+    for refusal in (GpuLeaseRefused("full"), GpuLeaseTimeout("waited")):
+        chat = Seen(GOOD)
+        with pytest.raises(DraftingError, match="no GPU lease"):
+            OpenAICompatible(chat, "http://localhost/v1", "m", gpu=Coordinator(refuse=refusal)).generate("s", "p")
+        assert not getattr(chat, "urls", None)
+
+
+def test_other_backends_take_no_lease(monkeypatch):
+    import argus_herald.drafting as drafting
+
+    calls, real = [], drafting.coordinator_from_env
+    monkeypatch.setattr(drafting, "coordinator_from_env", lambda: calls.append(1) or Coordinator())
+    assert backend_from(DraftingSettings(), {}, Chat()) is None
+    assert backend_from(DraftingSettings(backend="anthropic"), {}, Chat()) is not None
+    assert not hasattr(AnthropicBackend("m", "low", 5), "gpu") and calls == []
+    env = {"ARGUS_HERALD_LLM_BASE_URL": "http://localhost/v1", "ARGUS_HERALD_LLM_MODEL": "m"}
+    assert isinstance(backend_from(DraftingSettings(backend="openai_compatible"), env, Chat()).gpu, Coordinator)
+    assert calls == [1]
+    monkeypatch.setattr(drafting, "coordinator_from_env", real)
+    monkeypatch.setenv("ARGUS_GPU_COORDINATOR", "nonsense")
+    assert (
+        "unknown GPU coordinator" in configured_backend(DraftingSettings(backend="openai_compatible"), env, Chat())[1]
+    )
+
+
+def test_gpu_tenant_manifest_matches_the_lease():
+    from pathlib import Path
+
+    from argus_cortex.gpu_wire import load_tenant_manifest
+
+    import argus_herald.drafting as drafting
+
+    manifest = load_tenant_manifest(Path(__file__).resolve().parent.parent / "gpu-tenant.yaml")
+    assert manifest.tenant == drafting.GPU_CALLER
+    (kind,) = manifest.kinds
+    assert (kind.kind, kind.vram_mb, kind.model_mb) == (drafting.GPU_KIND, drafting.GPU_VRAM_MB, drafting.GPU_MODEL_MB)
+    assert (kind.priority, kind.preemptible) == (drafting.GPU_PRIORITY, False)
+    assert kind.target.startswith("ollama:")

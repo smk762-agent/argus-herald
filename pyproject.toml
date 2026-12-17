@@ -47,6 +47,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "ruff==0.15.16", "hypothesis>=6.100", "oauthlib>=3.2"]
 claude = ["anthropic>=2.8"]
+gpu = ["argus-cortex[remote]>=0.22.0,<0.23"]  # ARGUS_GPU_COORDINATOR=broker: leases from argus-iris over HTTP
 
 [project.scripts]
 argus-herald = "argus_herald.cli:main"
@@ -72,7 +73,7 @@ version-file = "src/argus_herald/_version.py"
 
 [tool.hatch.build.targets.sdist]
 # An allow-list: a local build must never pick up untracked notes or tests/bombadil/node_modules.
-only-include = ["src", "tests", "examples", "contrib", "docs", "README.md", "CHANGELOG.md", "LICENSE", "config.example.yaml", ".env.example"]
+only-include = ["src", "tests", "examples", "contrib", "docs", "README.md", "CHANGELOG.md", "LICENSE", "config.example.yaml", ".env.example", "gpu-tenant.yaml"]
 exclude = ["tests/bombadil/node_modules", "tests/bombadil/out", "**/__pycache__"]
 
 [tool.hatch.build.targets.wheel]

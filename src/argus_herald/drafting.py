@@ -9,17 +9,26 @@ gets one retry naming it; after that the template is used instead.
 Backends:
 - ``openai_compatible``: a local server (Ollama's ``/v1``, llama.cpp, vLLM). Preferred, because
   draft inputs stay on the machine. ``ARGUS_HERALD_LLM_BASE_URL`` and ``ARGUS_HERALD_LLM_MODEL``
-  live in ``.env``.
+  live in ``.env``. Each model call holds an argus-cortex GPU lease (kind ``draft`` in
+  ``gpu-tenant.yaml``, batch priority), so argus-iris can place it and queue it behind a person's
+  work; the coordinator is ``ARGUS_GPU_COORDINATOR`` and its siblings, off by default. When the
+  grant names a node, the call goes there, still only to this machine or the LAN. The call stays
+  on herald's stdlib ``LanHttpClient`` rather than cortex's ``RemoteBackend``: that needs httpx,
+  and the LAN check would have to sit in front of it anyway.
 - ``anthropic``: Claude, through the official SDK (``pip install 'argus-herald[claude]'``).
   Input is scrubbed by the privacy gate first; without a gate nothing is sent.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
+
+from argus_cortex.gpu import GpuCoordinator, GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator, coordinator_from_env
 
 from argus_herald.config import Audience, DraftingSettings
 from argus_herald.http import Http, HttpClient, HttpError, LanHttpClient, check_lan_url
@@ -37,6 +46,14 @@ _HASHTAG = re.compile(r"(?<![\w&])#\w+")
 # start, so a lone "-" above a paragraph (with or without spaces or a carriage return after it) is not
 # an item, and problems and repair count the same lines.
 _ITEM = re.compile(r"(?m)^[^\S\n]*(?:[•\-*]|\d+[.)])[^\S\n]+(?=\S)")
+
+# The ``draft`` kind of gpu-tenant.yaml (tests/test_drafting.py holds the two to each other). The
+# footprint is the default model's; the broker uses its learned peak when a lease runs larger.
+GPU_CALLER = "argus-herald"
+GPU_KIND = "draft"
+GPU_PRIORITY = "batch"  # a digest or announcement can wait for a person's work
+GPU_VRAM_MB = 6300
+GPU_MODEL_MB = 4800
 
 
 class DraftingError(Exception):
@@ -68,14 +85,34 @@ class Backend:
 class OpenAICompatible(Backend):
     name = "openai_compatible"
 
-    def __init__(self, http: Http, base_url: str, model: str, api_key: str = "") -> None:
+    def __init__(
+        self, http: Http, base_url: str, model: str, api_key: str = "", gpu: GpuCoordinator | None = None
+    ) -> None:
         super().__init__(model)
         self.http, self.base_url, self.api_key = http, base_url.rstrip("/"), api_key
+        self.gpu = gpu or NullCoordinator()
 
     def generate(self, system: str, prompt: str) -> str:
-        url = f"{self.base_url}/chat/completions"
+        """One model call, holding a GPU lease for exactly that call. A lease that is refused or not
+        granted in time is a DraftingError, so the template is used instead."""
+        try:
+            with self.gpu.lease(
+                caller=GPU_CALLER,
+                kind=GPU_KIND,
+                target=f"ollama:{self.model}",
+                min_vram_mb=GPU_VRAM_MB,
+                model_mb=GPU_MODEL_MB,
+                priority=GPU_PRIORITY,
+                preemptible=False,
+            ) as lease:
+                return self._chat(_on_node(self.base_url, lease.base_url), system, prompt)
+        except (GpuLeaseRefused, GpuLeaseTimeout) as exc:
+            raise DraftingError(f"no GPU lease for {self.model}: {exc}") from exc
+
+    def _chat(self, base_url: str, system: str, prompt: str) -> str:
+        url = f"{base_url}/chat/completions"
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.api_key:
+        if self.api_key and base_url == self.base_url:  # the key is the configured server's, not a node's
             headers["Authorization"] = f"Bearer {self.api_key}"
         body = {
             "model": self.model,
@@ -146,7 +183,11 @@ def backend_from(settings: DraftingSettings, env: Mapping[str, str], http: Http)
             raise DraftingError("Set ARGUS_HERALD_LLM_BASE_URL and ARGUS_HERALD_LLM_MODEL in .env")
         _check_local_url(base)
         client = LanHttpClient(timeout=settings.timeout) if isinstance(http, HttpClient) else http
-        return OpenAICompatible(client, base, model, (env.get("ARGUS_HERALD_LLM_API_KEY") or "").strip())
+        try:
+            gpu = coordinator_from_env()
+        except ValueError as exc:  # an unknown ARGUS_GPU_COORDINATOR
+            raise DraftingError(str(exc)) from exc
+        return OpenAICompatible(client, base, model, (env.get("ARGUS_HERALD_LLM_API_KEY") or "").strip(), gpu)
     if settings.backend == "anthropic":
         return AnthropicBackend(settings.model or DEFAULT_CLAUDE_MODEL, settings.effort, settings.timeout)
     return None
@@ -158,6 +199,28 @@ def configured_backend(settings: DraftingSettings, env: Mapping[str, str], http:
         return backend_from(settings, env, http), ""
     except DraftingError as exc:
         return None, f"assisted drafting is off: {exc}"
+
+
+def _on_node(base_url: str, node_url: str | None) -> str:
+    """*base_url* moved to the node a GPU lease names (its scheme, host and port; our path kept), or
+    unchanged without one. Draft inputs stay local: the node must be this machine or the LAN over
+    either scheme (https to anywhere is only for a URL the operator configured), and never a
+    link-local address such as a cloud metadata service."""
+    if not node_url:
+        return base_url
+    node, ours = urlsplit(node_url), urlsplit(base_url)
+    refused = DraftingError("the GPU broker named a model node that isn't on this machine or the LAN")
+    try:
+        check_lan_url(urlunsplit(("http", node.netloc, "", "", "")))
+    except ValueError as exc:
+        raise refused from exc
+    try:
+        link_local = ipaddress.ip_address((node.hostname or "").split("%", 1)[0]).is_link_local
+    except ValueError:
+        link_local = False  # a host name: check_lan_url allowed only localhost and LAN suffixes
+    if node.scheme not in ("http", "https") or link_local:
+        raise refused
+    return urlunsplit((node.scheme, node.netloc, ours.path, "", "")).rstrip("/")
 
 
 def _check_local_url(url: str) -> None:
