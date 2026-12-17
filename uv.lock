@@ -98,10 +98,10 @@ requires-dist = [
     { name = "packaging", specifier = ">=22" },
     { name = "pillow", specifier = ">=10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
-    { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "python-multipart", specifier = ">=0.0.18" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.15.16" },
-    { name = "starlette", specifier = ">=0.41" },
+    { name = "starlette", specifier = ">=0.49.1" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
 provides-extras = ["claude", "dev"]
