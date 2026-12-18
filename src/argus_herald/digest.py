@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from argus_cortex.fs import PathRefused, safe_name
 from argus_cortex.hashing import sha256_hex
 
 from argus_herald.config import DigestSettings
@@ -366,7 +367,12 @@ def write_page(store: Store, settings: DigestSettings, digest_id: int, slug: str
     if hits:
         store.update_digest(digest_id, error=describe(hits))
         return "refused by the privacy gate; page not written"
-    path = settings.site_dir / f"{slug}.md"
+    try:
+        # One plain file name inside site_dir: a slug like "../x" would write outside it.
+        path = settings.site_dir / f"{safe_name(slug, label='digest slug')}.md"
+    except PathRefused as exc:
+        store.update_digest(digest_id, error=str(exc))
+        return f"{exc}; page not written"
     row = store.digest(digest_id)
     if path.exists():
         current = path.read_text(encoding="utf-8")

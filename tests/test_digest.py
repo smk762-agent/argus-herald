@@ -438,6 +438,22 @@ def test_a_page_write_that_fails_keeps_the_old_page(tmp_path, gate, monkeypatch)
     store.close()
 
 
+def test_a_page_slug_stays_inside_site_dir(tmp_path, gate):
+    from argus_herald.digest import write_page
+
+    cfg = _config(tmp_path)
+    store = Store(cfg.store_path)
+    digest_id = _digest_with(store, [("0.13.0", "2026-11-18T00:00:00+00:00", ADDED)])
+    (tmp_path / "site").mkdir(exist_ok=True)
+    for slug in ("../escape", str(tmp_path / "escape"), "..", ".hidden", "a/b"):
+        status = write_page(store, cfg.digest, digest_id, slug, "page\n", gate)
+        assert status == "digest slug: is not a safe name; page not written"
+        assert store.digest(digest_id)["error"] == "digest slug: is not a safe name"
+    assert not (tmp_path / "escape.md").exists() and list((tmp_path / "site").iterdir()) == []
+    assert write_page(store, cfg.digest, digest_id, "2026-11-30-digest", "page\n", gate).startswith("wrote ")
+    store.close()
+
+
 def _umask():
     import os
 

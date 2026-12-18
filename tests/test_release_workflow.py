@@ -56,6 +56,8 @@ def test_release_notes_are_the_versions_changelog_section() -> None:
     text = (ROOT / "CHANGELOG.md").read_text()
     assert "## [Unreleased]" in text
     for version in ("0.2.0", "0.3.0", "0.4.0", "0.4.1", "0.5.0"):
-        assert _release_notes(text, version).strip()
-        # A neighbouring version must not be swallowed: 0.4.0 is a prefix of neither 0.4.1 nor 0.5.0.
-        assert f"## [{version}]" not in _release_notes(text, version)
+        notes = _release_notes(text, version)
+        assert notes.strip()
+        # A neighbouring version must not be swallowed: 0.4.0 is a prefix of neither 0.4.1 nor 0.5.0,
+        # and the section ends at the next version's heading.
+        assert "\n## [" not in "\n" + notes
