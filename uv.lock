@@ -55,6 +55,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fe/47/d1c5ac6145fbf24865144e5f47097ecaeed041c0e72672bac92e4a1a2314/argus_cortex-0.22.0-py3-none-any.whl", hash = "sha256:cfcbd42c09d09ce4bab7363edb7825a8bbbff803bc45c3d631f1e30fce2dbf26", size = 228507, upload-time = "2026-12-14T02:49:29.374Z" },
 ]
 
+[package.optional-dependencies]
+remote = [
+    { name = "certifi" },
+    { name = "httpx" },
+]
+
 [[package]]
 name = "argus-herald"
 source = { editable = "." }
@@ -81,11 +87,15 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+gpu = [
+    { name = "argus-cortex", extra = ["remote"] },
+]
 
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'claude'", specifier = ">=2.8" },
     { name = "argus-cortex", specifier = ">=0.22.0,<0.23" },
+    { name = "argus-cortex", extras = ["remote"], marker = "extra == 'gpu'", specifier = ">=0.22.0,<0.23" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.100" },
     { name = "itsdangerous", specifier = ">=2" },
@@ -100,7 +110,7 @@ requires-dist = [
     { name = "starlette", specifier = ">=0.49.1" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
-provides-extras = ["claude", "dev"]
+provides-extras = ["claude", "dev", "gpu"]
 
 [[package]]
 name = "certifi"
