@@ -20,15 +20,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sqlite3
-import tempfile
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from argus_cortex.fs import PathRefused, safe_name
+from argus_cortex.fs import PathRefused, safe_name, write_atomic
 from argus_cortex.hashing import sha256_hex
 
 from argus_herald.config import DigestSettings
@@ -309,21 +307,12 @@ def _write_atomic(path: Path, text: str) -> None:
     """Replace path in one step, so a crash or a full disk leaves the old page, never half of the new one.
 
     A truncated page would no longer match its stored hash and be left alone for good as "edited by a person".
+    An existing page keeps its mode; a new one gets the umask's, as an ordinary file would.
     """
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        if path.exists():
-            shutil.copymode(path, tmp)
-        else:
-            os.chmod(tmp, 0o666 & ~_umask())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    if path.exists():
+        write_atomic(path, text, preserve_mode=True)
+    else:
+        write_atomic(path, text, mode=0o666 & ~_umask())
 
 
 def _proc_umask() -> int | None:
