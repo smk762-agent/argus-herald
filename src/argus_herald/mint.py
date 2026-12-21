@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from argus_cortex.hashing import sha256_file
 from argus_cortex.peers import OFF, PeerRefused, peer_url
 
 from argus_herald.config import Config
@@ -290,7 +291,7 @@ def _draft_teaser(
     path = folder / f"{teaser.id}.png"
     path.write_bytes(image)
     cleaned = clean(path, config.media_root / "clean")
-    if _sha256(cleaned.path) != teaser.image_sha256:
+    if sha256_file(cleaned.path) != teaser.image_sha256:
         raise MintError(
             "the image carries more than its pixels, so the cleaned copy differs from the one mint "
             "reviewed and mint would not record its post"
@@ -306,10 +307,6 @@ def _draft_teaser(
         ):
             attach_media(store, config.media_root, draft.id, path, teaser.alt)
     return ids
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # ---- reporting posts back ----------------------------------------------------------------
@@ -338,7 +335,7 @@ def record_post(store: Store, draft: Draft, *, at: str | None = None) -> bool:
         platform=draft.platform,
         url=external if external.startswith("https://") else None,
         at=at or datetime.now(UTC).isoformat(timespec="seconds"),
-        sha256=_sha256(Path(images[0]["path"])),
+        sha256=sha256_file(Path(images[0]["path"])),
     )
 
 

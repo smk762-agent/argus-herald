@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Requires argus-cortex 0.23 (`>=0.23.0,<0.24`, also for the `gpu` extra); CI runs argus-ci v1.4.0. The digest page
+  write and mint's image digest use cortex's `fs.write_atomic` and `hashing.sha256_file` instead of local copies.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
