@@ -495,6 +495,32 @@ def test_logged_posts_page_add_edit_delete(tmp_path):
     assert "Deleted." in deleted.text and "Atlas on r/gis" not in deleted.text
 
 
+def test_editing_a_logged_post_keeps_a_kind_that_left_the_list(tmp_path):
+    app, config = _app(tmp_path)
+    store = Store(config.store_path)
+    store.log_broadcast(
+        platform="reddit",
+        url="https://www.reddit.com/r/gis/comments/abc/",
+        kind="roundup",  # what an earlier version could have stored
+        project="",
+        subject="",
+        text="",
+        at="2026-11-20T00:00:00+00:00",
+    )
+    store.close()
+    client = TestClient(app)
+    page = client.get("/broadcasts").text
+    form = page[page.index('action="/broadcasts/edit/1"') :]
+    options = re.findall(r'<option value="([^"]*)"( selected)?>', form)
+    # What a browser submits for the select: the selected option, else the first.
+    kind = next((value for value, selected in options if selected), options[0][0])
+    data = {"csrf": _csrf(page), "kind": kind, "subject": "Atlas on r/gis"}
+    saved = client.post("/broadcasts/edit/1", data=data, follow_redirects=True).text
+    assert "Updated." in saved and "Atlas on r/gis" in saved and "reddit · roundup" in saved
+    refused = client.post("/broadcasts/edit/1", data={**data, "kind": "made-up"}, follow_redirects=True).text
+    assert "Kind is one of" in refused and "reddit · roundup" in refused
+
+
 def test_media_upload_alt_serve_and_handoff(tmp_path):
     from io import BytesIO
 

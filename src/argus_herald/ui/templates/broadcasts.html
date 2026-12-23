@@ -6,7 +6,7 @@
 <label for="{{ prefix }}url">Post URL</label>
 <input id="{{ prefix }}url" name="url" type="url" value="{{ v.url or '' }}" placeholder="https://…" {% if prefix == 'new-' %}required{% endif %}>
 <label for="{{ prefix }}kind">Kind</label>
-<select id="{{ prefix }}kind" name="kind">{% for k in kinds %}<option value="{{ k }}"{% if k == (v.kind or 'other') %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+<select id="{{ prefix }}kind" name="kind">{% if prefix != 'new-' and v.kind and v.kind not in kinds %}<option value="{{ v.kind }}" selected>{{ v.kind }}</option>{% endif %}{% for k in kinds %}<option value="{{ k }}"{% if k == (v.kind or 'other') %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
 <label for="{{ prefix }}project">Package, optional</label>
 <input id="{{ prefix }}project" name="project" value="{{ v.project or '' }}">
 <label for="{{ prefix }}subject">Label, optional</label>

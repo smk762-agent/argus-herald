@@ -986,12 +986,14 @@ def logged_fields(
     subject: str = "",
     text: str = "",
     at: str | None = None,
+    stored_kind: str = "",
 ) -> dict[str, str]:
-    """Validate and normalise one logged broadcast."""
+    """Validate and normalise one logged broadcast. *stored_kind* is the kind an edited row already has:
+    it may stay, even when it is no longer one of LOGGED_KINDS."""
     platform = platform.strip().lower()
     if not _PLATFORM.match(platform):
         raise ReviewError("Platform is a short name like reddit, hn, youtube or newsletter")
-    if kind not in LOGGED_KINDS:
+    if kind not in LOGGED_KINDS and (not stored_kind or kind != stored_kind):
         raise ReviewError(f"Kind is one of: {', '.join(LOGGED_KINDS)}")
     platform = _PLATFORM_NAMES.get(platform, platform)
     canonical = post_url(platform, url)
@@ -1033,6 +1035,6 @@ def edit_logged(store: Store, broadcast_id: int, **changes: str) -> None:
     merged = {k: row[k] for k in ("platform", "url", "kind", "project", "subject", "text", "at")}
     merged.update({k: v for k, v in changes.items() if v is not None})
     try:
-        store.update_logged(broadcast_id, **logged_fields(**merged))
+        store.update_logged(broadcast_id, **logged_fields(**merged, stored_kind=row["kind"]))
     except ValueError as exc:
         raise ReviewError(str(exc)) from exc
