@@ -655,3 +655,63 @@ def test_a_logged_post_url_never_points_the_collector_at_a_local_host(url):
     http = Fake()
     rows, problems = mastodon_samples(http, [Post("mastodon", url, T0)], T0)
     assert rows == [] and http.calls == [] and "can't read a status id" in problems[0]
+
+
+def test_a_cloudflare_answer_at_its_row_limit_is_asked_again_a_day_at_a_time(tmp_path, monkeypatch):
+    """Cloudflare stops at the query's limit without saying so. A week that comes back full is fetched
+    a day at a time, so a busy site's page views aren't undercounted; a day still full is named."""
+    from argus_herald import engagement
+
+    monkeypatch.setattr(engagement, "CF_LIMIT", 4, raising=False)
+
+    class Busy:
+        def __init__(self):
+            self.windows = []
+
+        def request(self, method, url, body=None, headers=None):
+            and_ = json.loads(body)["variables"]["filter"]["AND"]
+            first, last = and_[0]["date_geq"], and_[1]["date_leq"]
+            self.windows.append((first, last))
+            days = [first] if first == last else ["2026-11-20", "2026-11-21", "2026-11-22"]
+            per_day = 4 if first == last == "2026-11-22" else 2  # the 22nd fills even a one-day query
+            rows = [
+                {
+                    "count": 1,
+                    "sum": {"visits": 1},
+                    "dimensions": {"date": d, "requestHost": "e.org", "requestPath": f"/{i}"},
+                }
+                for d in days
+                for i in range(per_day)
+            ][:4]  # the limit
+            refs = [{"count": 1, "sum": {"visits": 1}, "dimensions": {"date": days[0], "refererHost": "x.com"}}]
+            data = {"data": {"viewer": {"accounts": [{"paths": rows, "referrers": refs}]}}}
+            return 200, json.dumps(data).encode()
+
+    http, metrics = Busy(), _metrics(tmp_path)
+    env = {"CF_API_TOKEN": "t", "CF_ACCOUNT_ID": "a", "CF_SITE_TAG": "s"}
+    detail = collect_site(metrics, http, env, today=date(2026, 11, 22), days=3)
+    assert http.windows == [
+        ("2026-11-20", "2026-11-22"),
+        ("2026-11-20", "2026-11-20"),
+        ("2026-11-21", "2026-11-21"),
+        ("2026-11-22", "2026-11-22"),
+    ]
+    assert "8 page views" in detail  # 2 + 2 + 4, not the 4 the full week answer held
+    assert "limit cut 2026-11-22 short" in detail
+
+
+def test_a_post_sample_takes_only_metric_columns():
+    """A misspelled metric isn't dropped and an identity field isn't overwritten: both are refused."""
+    from argus_herald.engagement import Post, _row
+
+    post = Post("mastodon", "https://mapstodon.space/@a/1", T0)
+    assert _row(post, T0, likes=3, reposts=None)["likes"] == 3
+    for bad in (
+        {"like": 5},
+        {"platform": "x"},
+        {"external_id": "other"},
+        {"fetched_at": "2020-01-01"},
+        {"source": "manual"},
+    ):
+        with pytest.raises(ValueError, match="not a post metric"):
+            _row(post, T0, **bad)

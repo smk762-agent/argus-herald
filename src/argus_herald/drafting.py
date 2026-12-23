@@ -37,6 +37,7 @@ from argus_herald.platforms import Publisher
 from argus_herald.privacy import Gate
 
 MAX_ITEMS = 3
+MIN_BUDGET = 80  # fewer characters than this and a model can't write a useful post
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 _THINK = re.compile(r"(?is)<think>.*?</think>|^.*?</think>")
 _EMOJI = re.compile("[\U0001f000-\U0001faff\U00002600-\U000027bf\U0001f1e6-\U0001f1ff\U00002b00-\U00002bff️]")
@@ -243,7 +244,8 @@ def _check_local_url(url: str) -> None:
 
 
 def budget(publisher: Publisher, link: str) -> int:
-    """Characters the model may use, leaving room for the link and hashtags."""
+    """Characters the model may use, leaving room for the link and hashtags. Never more than the
+    platform leaves: where that is under MIN_BUDGET, draft() doesn't ask a model at all."""
     audience = publisher.audience
     limit = getattr(publisher, "limit", 10000)
     room = limit
@@ -251,7 +253,7 @@ def budget(publisher: Publisher, link: str) -> int:
         room -= 25
     if audience and audience.hashtags and publisher.max_hashtags:
         room -= 2 + sum(len(t) + 2 for t in audience.hashtags[: publisher.max_hashtags])
-    return max(80, min(room, 600))
+    return max(0, min(room, 600))
 
 
 def system_prompt(publisher: Publisher, request: Request, chars: int) -> str:
@@ -371,6 +373,8 @@ def draft(backend: Backend, publisher: Publisher, request: Request, link: str, g
             raise DraftingError("privacy gate unavailable; nothing is sent to a remote model without it")
         facts = gate.scrub(facts)
     chars = budget(publisher, link)
+    if chars < MIN_BUDGET:
+        raise DraftingError(f"the link and hashtags leave {chars} characters on {publisher.label}; too few to draft")
     system = system_prompt(publisher, request, chars)
     text = clean(backend.generate(system, facts))
     broken = problems(text, publisher, link, request)

@@ -22,6 +22,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires argus-cortex 0.23 (`>=0.23.0,<0.24`, also for the `gpu` extra); CI runs argus-ci v1.4.0. The digest page
   write and mint's image digest use cortex's `fs.write_atomic` and `hashing.sha256_file` instead of local copies.
 
+### Fixed
+
+- A scheduled draft that can't be sent (no publisher, or no privacy gate) raises one "Scheduled post needs
+  you" alert per reason, not one every 30 seconds until its grace period ends. The reason is the draft's
+  note, and it is still tried again within the grace period.
+- Two approvals at once (the UI and the CLI) no longer take the same schedule slot.
+- One GitHub release or feed item that can't be drafted is reported and tried again on the next poll; the
+  rest of the poll (other repos, feeds, mint, digests) still runs.
+- Assisted drafting doesn't call the model when the link and hashtags leave fewer than 80 characters.
+- The engagement and daily collect throttles recover from an unreadable or future "last run" time, and an
+  engagement run that raises is retried after 10 minutes, not on every watcher pass.
+- Cloudflare site traffic for a week that reaches the query's 5000-row limit is fetched a day at a time;
+  a single day still at the limit is named in the summary as undercounted.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
@@ -44,10 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Requires argus-cortex 0.22 (`>=0.22.0,<0.23`; was `>=0.14,<0.15` in 0.5.0). Since 0.16, mint's address
-  is `ARGUS_MINT_URL` from herald's own environment, and when that is unset, the Argus suite file.
-  `ARGUS_MINT_URL=off` (or `none`) means mint is not configured, whatever the suite file says. Tokens
-  (platforms, `ARGUS_MINT_POSTER_TOKEN`, the UI token) are still read only from herald's environment.
+- Requires argus-cortex 0.22 (`>=0.22.0,<0.23`; was `>=0.14,<0.15` in 0.5.0). Since argus-cortex 0.16,
+  mint's address is `ARGUS_MINT_URL` from herald's own environment, and when that is unset, the Argus
+  suite file. `ARGUS_MINT_URL=off` (or `none`) means mint is not configured, whatever the suite file says.
+  Tokens (platforms, `ARGUS_MINT_POSTER_TOKEN`, the UI token) are still read only from herald's
+  environment.
   `COMPOSE_FILE=compose.yaml:compose.suite.yaml` mounts the suite file.
 - The README is split into guides under `docs/` so the handbook can import them, and it links the
   package page, the docs and the demo.

@@ -207,3 +207,91 @@ def test_suggest_closes_its_connection_on_every_return(tmp_path, monkeypatch):
     assert len(opened) == 1
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         opened[0].execute("SELECT 1")
+
+
+def test_a_due_draft_that_cannot_be_sent_alerts_once_per_reason(tmp_path, monkeypatch, gate):
+    """The watcher passes every 30 s while a draft is overdue. A draft with no publisher, or with the
+    gate missing, stays due within its grace, but its reason is reported once, not on every pass."""
+    import types
+
+    from argus_herald import cli
+    from argus_herald.privacy import GateUnavailable
+
+    store = Store(tmp_path / "s.sqlite")
+    draft_id, _ = store.add_draft(project="p", version="1", platform="twitter", title="t", body="hello", link="l")
+    store.transition(draft_id, ("pending",), "approved")
+    store.set_publish_at(draft_id, iso(datetime.now(UTC) - timedelta(minutes=10)))
+    alerts, gates = [], [gate]
+
+    def load_gate(privacy, env):
+        if gates[0] is None:
+            raise GateUnavailable("missing")
+        return gates[0]
+
+    monkeypatch.setattr(cli, "configured_publishers", lambda config: {})
+    monkeypatch.setattr(cli, "_schedules", lambda config: {})
+    monkeypatch.setattr(cli, "load_gate", load_gate)
+    monkeypatch.setattr(cli, "_notify_text", lambda title, text: alerts.append((title, text)))
+    config = types.SimpleNamespace(privacy=None)
+    for _ in range(3):
+        cli._publish_due(config, store, None)
+    assert alerts == [("Scheduled post needs you", "twitter: p 1: failed")]
+    assert store.get(draft_id).note == "Scheduled post not sent: no publisher for twitter"
+    assert store.get(draft_id).publish_at is not None  # still tried again until its grace ends
+    monkeypatch.setattr(cli, "configured_publishers", lambda config: {"twitter": TwitterPublisher()})
+    gates[0] = None
+    cli._publish_due(config, store, None)
+    cli._publish_due(config, store, None)
+    assert len(alerts) == 2  # a new reason is a new alert, once
+    store.close()
+
+
+def test_two_approvals_at_once_never_take_the_same_slot(tmp_path, gate, monkeypatch):
+    """The UI and the CLI are two connections to one store. While one approval is choosing its slot,
+    the other waits for it, then sees that slot taken and keeps the gap."""
+    import threading
+
+    from argus_herald import schedule
+
+    path = tmp_path / "s.sqlite"
+    store = Store(path)
+    ids = []
+    for version in ("1", "2"):
+        draft_id, _ = store.add_draft(project="p", version=version, platform="twitter", title="", body="hi", link="l")
+        ids.append(draft_id)
+    store.close()
+    real, chose, go = schedule.choose, threading.Event(), threading.Event()
+
+    def slow_choose(*args):
+        when = real(*args)
+        if threading.current_thread().name == "first":
+            chose.set()
+            go.wait(5)  # hold the slot it chose while the second approval runs
+        return when
+
+    monkeypatch.setattr(schedule, "choose", slow_choose)
+    errors = []
+
+    def run(draft_id):
+        own = Store(path)
+        try:
+            approve(own, x(), draft_id, None, gate=gate)
+        except Exception as exc:  # noqa: BLE001 - reported below
+            errors.append(exc)
+        finally:
+            own.close()
+
+    first = threading.Thread(target=run, args=(ids[0],), name="first")
+    second = threading.Thread(target=run, args=(ids[1],), name="second")
+    first.start()
+    assert chose.wait(5)
+    second.start()
+    second.join(0.5)  # unguarded, the second approval finishes here with the same slot
+    go.set()
+    first.join(10)
+    second.join(10)
+    assert errors == []
+    store = Store(path)
+    slots = sorted(parse(store.get(i).publish_at) for i in ids)
+    store.close()
+    assert slots[1] - slots[0] >= timedelta(hours=24)

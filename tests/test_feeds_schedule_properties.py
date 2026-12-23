@@ -327,3 +327,35 @@ def test_choose_offers_a_time_after_the_lead_and_clear_of_the_platforms_other_dr
     # With its post's other draft already scheduled it goes out with it (shifted by its own offset); otherwise
     # at the platform's next free slot, which also keeps its distance from posts already out.
     assert when == (shared if takes_shared else next_free[0])
+
+
+def test_a_feed_item_compose_refuses_is_one_error_event_not_the_end_of_the_poll(tmp_path, monkeypatch) -> None:
+    """compose raises ReviewError (a bad link, an empty post): that item is reported and tried again,
+    and the feeds after it are still read."""
+    from argus_herald import workflow
+    from argus_herald.feeds import FeedItem
+    from argus_herald.models import Post
+    from argus_herald.workflow import ReviewError
+
+    made = Store(tmp_path / "s.sqlite")
+    feeds = [
+        FeedSource("site", "https://example.org/feed.xml", "note"),
+        FeedSource("after", "https://example.org/after.xml", "note"),
+    ]
+    for feed in feeds:
+        made.baseline_feed(feed.name, [])
+    item = FeedItem(id="1", title="one", link="http://localhost/x", published="")
+    monkeypatch.setattr(workflow, "read_feed", lambda http, url: [item])
+    monkeypatch.setattr(workflow, "feed_post", lambda feed, it: Post(kind="note", subject="", text="t", link=it.link))
+
+    def compose(store, targets, post, *, post_key=None):
+        if post_key.startswith("site:"):
+            raise ReviewError("Link: not a public https URL")
+        return [7]
+
+    monkeypatch.setattr(workflow, "compose", compose)
+    config = type("Config", (), {"feeds": feeds})()
+    events = poll_feeds(config, made, None, [object()])
+    assert [(e.kind, e.project) for e in events] == [("error", "site"), ("draft", "after")]
+    assert not made.feed_seen("site", "1") and made.feed_seen("after", "1")
+    made.close()

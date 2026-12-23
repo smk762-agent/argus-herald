@@ -30,6 +30,7 @@ from argus_herald.http import _LAN_SUFFIXES, Http, HttpError, send_json
 CHECKPOINTS = (timedelta(hours=1), timedelta(hours=24), timedelta(hours=72), timedelta(days=7))
 BSKY = "https://public.api.bsky.app/xrpc"
 CF_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
+CF_LIMIT = 5000  # rows per group query, CF_QUERY's limit
 X_PLATFORMS = ("twitter", "x")
 BSKY_PLATFORMS = ("bluesky", "bsky")
 MASTODON_PLATFORMS = ("mastodon",)
@@ -322,6 +323,11 @@ def devto_samples(http: Http, posts: list[Post], now: datetime, api_key: str = "
     return rows, problems
 
 
+_POST_METRICS = frozenset(
+    {"likes", "reposts", "replies", "quotes", "impressions", "engagements", "link_clicks", "profile_visits"}
+)
+
+
 def _row(post: Post, now: datetime, **counts) -> dict:
     row = {
         "platform": post.platform,
@@ -337,6 +343,11 @@ def _row(post: Post, now: datetime, **counts) -> dict:
         "profile_visits": None,
         "source": "api",
     }
+    # Only the metric columns: a misspelled metric would be lost, and "platform" or "fetched_at" would
+    # overwrite the sample's identity.
+    unknown = sorted(set(counts) - _POST_METRICS)
+    if unknown:
+        raise ValueError(f"not a post metric: {', '.join(unknown)}")
     row.update({k: (int(v) if v is not None else None) for k, v in counts.items()})
     return row
 
@@ -557,12 +568,12 @@ CF_QUERY = """
 query ($account: String!, $filter: AccountRumPageloadEventsAdaptiveGroupsFilter_InputObject) {
   viewer {
     accounts(filter: {accountTag: $account}) {
-      paths: rumPageloadEventsAdaptiveGroups(limit: 5000, filter: $filter) {
+      paths: rumPageloadEventsAdaptiveGroups(limit: {limit}, filter: $filter) {
         count
         sum { visits }
         dimensions { date requestHost requestPath }
       }
-      referrers: rumPageloadEventsAdaptiveGroups(limit: 5000, filter: $filter) {
+      referrers: rumPageloadEventsAdaptiveGroups(limit: {limit}, filter: $filter) {
         count
         sum { visits }
         dimensions { date refererHost }
@@ -570,24 +581,17 @@ query ($account: String!, $filter: AccountRumPageloadEventsAdaptiveGroupsFilter_
     }
   }
 }
-"""
+""".replace("{limit}", str(CF_LIMIT))
 
 
-def collect_site(metrics, http: Http, env: Mapping[str, str], today: date | None = None, days: int = 7) -> str:
-    """The last `days` days of page views per host and path, and per referrer. Re-fetching a day replaces it."""
-    missing = site_configured(env)
-    if missing:
-        # A blank site tag can answer with no rows, and no rows would replace the stored days.
-        raise ValueError(f"Cloudflare site traffic isn't configured: set {', '.join(missing)}")
-    token, account, site = (env.get(k, "").strip() for k in ("CF_API_TOKEN", "CF_ACCOUNT_ID", "CF_SITE_TAG"))
-    today = today or datetime.now(UTC).date()
-    start = today - timedelta(days=days - 1)
+def _cf_groups(http: Http, token: str, account: str, site: str, first: date, last: date) -> tuple[list, list]:
+    """One Cloudflare query: (page view rows, referrer rows) for the days first..last."""
     variables = {
         "account": account,
         "filter": {
             "AND": [
-                {"date_geq": start.isoformat()},
-                {"date_leq": today.isoformat()},
+                {"date_geq": first.isoformat()},
+                {"date_leq": last.isoformat()},
                 {"siteTag": site},
                 {"bot": 0},
             ]
@@ -626,6 +630,32 @@ def collect_site(metrics, http: Http, env: Mapping[str, str], today: date | None
                 "visits": int((item.get("sum") or {}).get("visits") or 0),
             }
         )
+    return paths, refs
+
+
+def collect_site(metrics, http: Http, env: Mapping[str, str], today: date | None = None, days: int = 7) -> str:
+    """The last `days` days of page views per host and path, and per referrer. Re-fetching a day replaces it."""
+    missing = site_configured(env)
+    if missing:
+        # A blank site tag can answer with no rows, and no rows would replace the stored days.
+        raise ValueError(f"Cloudflare site traffic isn't configured: set {', '.join(missing)}")
+    token, account, site = (env.get(k, "").strip() for k in ("CF_API_TOKEN", "CF_ACCOUNT_ID", "CF_SITE_TAG"))
+    today = today or datetime.now(UTC).date()
+    start = today - timedelta(days=days - 1)
+    # Cloudflare answers at most CF_LIMIT groups and says nothing when it stops there, and the stored
+    # days are replaced: a window that comes back full is asked again a day at a time.
+    paths, refs, cut = [], [], []
+    windows = [(start, today)]
+    while windows:
+        first, last = windows.pop(0)
+        got_paths, got_refs = _cf_groups(http, token, account, site, first, last)
+        if max(len(got_paths), len(got_refs)) >= CF_LIMIT:
+            if first < last:
+                windows[:0] = [(first + timedelta(days=i),) * 2 for i in range((last - first).days + 1)]
+                continue
+            cut.append(first.isoformat())
+        paths += got_paths
+        refs += got_refs
     with metrics.transaction():
         for table, rows, keys in (
             ("site_traffic", paths, ("host", "path")),
@@ -648,7 +678,10 @@ def collect_site(metrics, http: Http, env: Mapping[str, str], today: date | None
     hosts = len({p["host"] for p in paths if p["host"]})
     pages = len({(p["host"], p["path"]) for p in paths})
     referrers = len({(r["date"], r["referrer"]) for r in refs})
-    return f"{days} days, {hosts} hosts, {pages} paths, {views} page views, {referrers} referrer rows"
+    summary = f"{days} days, {hosts} hosts, {pages} paths, {views} page views, {referrers} referrer rows"
+    if cut:
+        summary += f"; Cloudflare's {CF_LIMIT}-row limit cut {', '.join(cut)} short (those days undercount)"
+    return summary
 
 
 def site_configured(env: Mapping[str, str]) -> list[str]:
