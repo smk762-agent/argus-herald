@@ -830,7 +830,7 @@ def test_a_link_that_is_not_http_is_never_rendered_as_an_href(tmp_path):
     clickable href in the review UI, on the draft page or in the queue."""
     app, config = _app(tmp_path)
     store = Store(config.store_path)
-    store.add_draft(
+    draft_id, _ = store.add_draft(
         project="feed-item",
         version="1",
         platform="twitter",
@@ -840,9 +840,10 @@ def test_a_link_that_is_not_http_is_never_rendered_as_an_href(tmp_path):
     )
     store.close()
     client = TestClient(app)
-    for page in (client.get("/drafts/3"), client.get("/")):
+    for page in (client.get(f"/drafts/{draft_id}"), client.get("/")):
         assert page.status_code == 200
-        assert "javascript:" not in page.text
+        assert "<span" in page.text and "javascript:alert(document.cookie)</span>" in page.text  # shown as text
+        assert 'href="javascript' not in page.text and 'href=""' not in page.text
     assert 'href="https://pypi.org/project/argus-atlas/0.2.0/"' in client.get("/drafts/1").text
     from argus_herald.ui.app import http_url
 

@@ -711,13 +711,14 @@ def test_a_cloudflare_answer_at_its_row_limit_is_asked_again_a_day_at_a_time(tmp
     a day at a time, so a busy site's page views aren't undercounted; a day still full is named."""
     from argus_herald import engagement
 
-    monkeypatch.setattr(engagement, "CF_LIMIT", 4, raising=False)
+    monkeypatch.setattr(engagement, "CF_LIMIT", 4)
 
     class Busy:
         def __init__(self):
             self.windows = []
 
         def request(self, method, url, body=None, headers=None):
+            assert json.loads(body)["query"].count("(limit: 4,") == 2  # the limit the split goes by is the one sent
             and_ = json.loads(body)["variables"]["filter"]["AND"]
             first, last = and_[0]["date_geq"], and_[1]["date_leq"]
             self.windows.append((first, last))

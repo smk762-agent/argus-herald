@@ -584,14 +584,15 @@ def _engagement_hourly(config: Config, store: Store, http: HttpClient) -> None:
 
     # The throttle reads "last run"; a failed run is recorded as earlier so the next try comes sooner.
     failed = str(now - ENGAGEMENT_EVERY + ENGAGEMENT_RETRY)
-    metrics = Metrics(metrics_path(config))
     try:
-        report = collect_engagement(store, metrics, http, os.environ)
-    except Exception:
-        store.set_meta(ENGAGEMENT_KEY, failed)  # a run that raised failed too: retried at the same spacing
+        metrics = Metrics(metrics_path(config))
+        try:
+            report = collect_engagement(store, metrics, http, os.environ)
+        finally:
+            metrics.close()
+    except Exception:  # a run that raised, or couldn't open metrics.sqlite, failed too: retried at the same spacing
+        store.set_meta(ENGAGEMENT_KEY, failed)
         raise
-    finally:
-        metrics.close()
     store.set_meta(ENGAGEMENT_KEY, failed if report.errors else str(now))
     for line in report.errors:
         log.warning("engagement: %s", line)

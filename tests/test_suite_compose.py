@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -34,20 +35,31 @@ def test_both_compose_files_mount_the_suite_directory_and_join_its_group() -> No
 _LOOKUPS = {"getattr", "hasattr", "getattr_static", "attrgetter", "methodcaller"}
 
 
+# settings.apply, settings:apply or "settings import ... apply" inside a string, but not settings.apply_theme.
+_IN_STRING = re.compile(r"settings(?:[.:]|\s+import\s(?:[\w\s,()]*\W)?)apply\b")
+
+
 def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
     """Lines that reach the settings module's apply() in any of the usual spellings.
 
     These count: any `.apply` attribute; `apply` or `*` imported from a settings module; "apply" passed to one of
-    _LOOKUPS; and any string containing "settings.apply" or "settings:apply" (a dotted attrgetter, resolve_name,
-    exec). Herald has no other apply to call, so there is nothing to tell apart. A name built at run time, or a lookup
-    in vars() or __dict__, is not seen.
+    _LOOKUPS or used as a subscript (vars(settings)["apply"], __dict__["apply"]); and any string that names it as
+    _IN_STRING does (a dotted attrgetter, resolve_name, exec). Broad on purpose: herald has no other apply, so there
+    is nothing to tell apart, and even a hasattr(), which calls nothing, counts. A name held in a variable or built
+    at run time is not seen.
     """
     lines = []
     for node in ast.walk(ast.parse(source, filename=filename)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if "settings.apply" in node.value or "settings:apply" in node.value:
+            if _IN_STRING.search(node.value):
                 lines.append(node.lineno)
-        elif isinstance(node, ast.Attribute) and node.attr == "apply":
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == "apply"
+            or isinstance(node, ast.Subscript)
+            and isinstance(node.slice, ast.Constant)
+            and node.slice.value == "apply"
+        ):
             lines.append(node.lineno)
         elif isinstance(node, ast.ImportFrom) and "settings" in (node.module or ""):
             lines.extend(node.lineno for alias in node.names if alias.name in ("apply", "*"))
@@ -61,24 +73,29 @@ def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "lines"),
     [
-        "from argus_cortex import settings\nsettings.apply()",
-        "from argus_cortex.settings import apply\napply()",
-        "from argus_cortex.settings import apply as load\nload()",
-        "from argus_cortex.settings import *\napply()",
-        "from argus_cortex import settings\ns = settings\ns.apply()",
-        "import argus_cortex.settings as suite\nsuite.apply()",
-        "from argus_cortex import settings\ngetattr(settings, 'apply')()",
-        "import argus_cortex, operator\noperator.attrgetter('settings.apply')(argus_cortex)()",
-        "import operator\nfrom argus_cortex import settings\noperator.attrgetter('apply')(settings)()",
-        "from operator import methodcaller\nfrom argus_cortex import settings\nmethodcaller('apply')(settings)",
-        "import inspect\nfrom argus_cortex import settings\ninspect.getattr_static(settings, 'apply')()",
-        "import pkgutil\npkgutil.resolve_name('argus_cortex.settings:apply')()",
+        ("from argus_cortex import settings\nsettings.apply()", [2]),
+        ("from argus_cortex.settings import apply\napply()", [1]),
+        ("from argus_cortex.settings import apply as load\nload()", [1]),
+        ("from argus_cortex.settings import *\napply()", [1]),
+        ("from argus_cortex import settings\ns = settings\ns.apply()", [3]),
+        ("import argus_cortex.settings as suite\nsuite.apply()", [2]),
+        ("from argus_cortex import settings\ngetattr(settings, 'apply')()", [2]),
+        ("import builtins\nfrom argus_cortex import settings\nbuiltins.getattr(settings, 'apply')()", [3]),
+        ("import argus_cortex, operator\noperator.attrgetter('settings.apply')(argus_cortex)()", [2]),
+        ("import operator\nfrom argus_cortex import settings\noperator.attrgetter('apply')(settings)()", [3]),
+        ("from operator import methodcaller\nfrom argus_cortex import settings\nmethodcaller('apply')(settings)", [3]),
+        ("import inspect\nfrom argus_cortex import settings\ninspect.getattr_static(settings, 'apply')()", [3]),
+        ("import pkgutil\npkgutil.resolve_name('argus_cortex.settings:apply')()", [2]),
+        ("from argus_cortex import settings\nvars(settings)['apply']()", [2]),
+        ("from argus_cortex import settings\nsettings.__dict__['apply']()", [2]),
+        ("x = 1\nexec('from argus_cortex.settings import apply')", [2]),
+        ("x = 1\nexec('from argus_cortex.settings import (Setting, apply)')", [2]),
     ],
 )
-def test_the_guard_sees_the_usual_spellings_of_apply(source: str) -> None:
-    assert _apply_calls(source)
+def test_the_guard_sees_the_usual_spellings_of_apply(source: str, lines: list[int]) -> None:
+    assert _apply_calls(source) == lines
 
 
 @pytest.mark.parametrize(
@@ -87,6 +104,8 @@ def test_the_guard_sees_the_usual_spellings_of_apply(source: str) -> None:
         "from argus_cortex.peers import peer_url\npeer_url('mint')",
         "from argus_cortex.settings import Setting\nSetting",
         "x = 'apply'",
+        "x = 'settings.apply_theme'",
+        "x = 'from argus_cortex.settings import apply_theme'",
     ],
 )
 def test_the_guard_leaves_other_settings_use_alone(source: str) -> None:

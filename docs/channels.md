@@ -60,7 +60,7 @@ destinations:
 
 - On approve, a draft gets the next slot that's at least `min_gap_hours` from that destination's other scheduled or published posts. Drafts of the same post go out together: once one is scheduled, the others take its time plus their own `offset_minutes`.
 - The watcher wakes up for each scheduled draft. API platforms post. X and Patreon are handed off with a desktop notice ("Time to post"), and the draft page has the Open/Copy buttons ready.
-- If the watcher wasn't running and a slot passed more than `grace_hours` ago, nothing is posted late: you get a notice, and the draft stays approved without a time.
+- If a slot passed more than `grace_hours` ago (the watcher was down, or something stopped the post, such as a missing publisher or the privacy gate), nothing is posted late: you get a notice, and the draft stays approved without a time. The draft shows the reason.
 - Editing an approved draft returns it to pending and releases its slot.
 - On the draft page, pick another free slot, enter a time, unschedule, or press **Publish** to post now. From the shell:
 

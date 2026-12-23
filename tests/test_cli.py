@@ -414,3 +414,31 @@ def test_engagement_recovers_from_a_bad_throttle_value_and_spaces_a_run_that_rai
         assert len(ran) == 4  # retried at the failure spacing
     finally:
         store.close()
+
+
+def test_a_metrics_file_that_cannot_be_opened_spaces_the_engagement_retry(tmp_path, monkeypatch):
+    from argus_herald import cli, metrics
+    from argus_herald.config import load_config
+    from argus_herald.store import Store
+
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"pypi": {"projects": ["demo"]}, "store": {"path": str(tmp_path / "s.sqlite")}}), encoding="utf-8"
+    )
+    config, store, opened = load_config(path), Store(tmp_path / "s.sqlite"), []
+
+    def broken(path):
+        opened.append(path)
+        raise OSError("unable to open database file")
+
+    monkeypatch.setattr(metrics, "Metrics", broken)
+    clock = [1_000_000.0]
+    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+    try:
+        with pytest.raises(OSError):
+            cli._engagement_hourly(config, store, None)
+        clock[0] += 30  # the watcher's next pass
+        cli._engagement_hourly(config, store, None)
+        assert len(opened) == 1
+    finally:
+        store.close()

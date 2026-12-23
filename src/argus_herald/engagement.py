@@ -31,7 +31,7 @@ from argus_herald.http import _LAN_SUFFIXES, USER_AGENT, Http, HttpClient, HttpE
 CHECKPOINTS = (timedelta(hours=1), timedelta(hours=24), timedelta(hours=72), timedelta(days=7))
 BSKY = "https://public.api.bsky.app/xrpc"
 CF_GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
-CF_LIMIT = 5000  # rows per group query, CF_QUERY's limit
+CF_LIMIT = 5000  # rows per group query, put into CF_QUERY when it is sent
 X_PLATFORMS = ("twitter", "x")
 BSKY_PLATFORMS = ("bluesky", "bsky")
 MASTODON_PLATFORMS = ("mastodon",)
@@ -592,7 +592,7 @@ query ($account: String!, $filter: AccountRumPageloadEventsAdaptiveGroupsFilter_
     }
   }
 }
-""".replace("{limit}", str(CF_LIMIT))
+"""
 
 
 def _cf_groups(http: Http, token: str, account: str, site: str, first: date, last: date) -> tuple[list, list]:
@@ -608,8 +608,9 @@ def _cf_groups(http: Http, token: str, account: str, site: str, first: date, las
             ]
         },
     }
+    query = CF_QUERY.replace("{limit}", str(CF_LIMIT))
     status, body = send_json(
-        http, CF_GRAPHQL, {"query": CF_QUERY, "variables": variables}, {"Authorization": f"Bearer {token}"}
+        http, CF_GRAPHQL, {"query": query, "variables": variables}, {"Authorization": f"Bearer {token}"}
     )
     if status != 200:
         raise HttpError("POST", CF_GRAPHQL, status)
