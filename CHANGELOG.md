@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   supported Python.
 - Drafting with a remote model scrubs the instructions as well as the facts: an audience's `description` and
   `tone` from the config no longer reach it with private text in them.
+- The privacy gate catches an ENS name that ends a sentence; the full stop used to hide it.
 - A websocket from a foreign Host is closed with code 1008 instead of being sent an HTTP response.
 
 ### Changed

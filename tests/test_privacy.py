@@ -35,6 +35,9 @@ def rules(gate, text):
         (f"btc {GENESIS[:-1]}b", []),  # bad checksum: not an address
         (f"bech32 {BECH32}", [("crypto-address", BECH32)]),
         ("send to example-name.eth", [("crypto-address", "example-name.eth")]),
+        ("send to example-name.eth. Thanks", [("crypto-address", "example-name.eth")]),
+        ("send to example-name.eth.", [("crypto-address", "example-name.eth")]),
+        ("see example-name.eth.limo", []),
         ("Date: 17:58:06 2026 -0500", [("tz-offset", "-0500")]),
         ("at 2026-11-15T09:00:00+05:30 it broke", [("tz-offset", "+05:30")]),
         ("UTC+5 evening", [("tz-offset", "UTC+5")]),
