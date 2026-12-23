@@ -801,11 +801,16 @@ class Store:
         return bool(self.conn.execute("DELETE FROM draft_media WHERE id = ?", (media_id,)).rowcount)
 
     def set_publish_at(self, draft_id: int, when: str | None) -> bool:
+        """Set or clear an approved draft's time. Why an earlier time was missed no longer applies."""
         cur = self.conn.execute(
-            "UPDATE drafts SET publish_at = ?, updated_at = ? WHERE id = ? AND status = 'approved'",
+            "UPDATE drafts SET publish_at = ?, error = NULL, updated_at = ? WHERE id = ? AND status = 'approved'",
             (when, utc_now_iso(), draft_id),
         )
         return bool(cur.rowcount)
+
+    def set_schedule_error(self, draft_id: int, error: str) -> None:
+        """Why an approved draft's scheduled post didn't go out. A draft that moved on keeps its own error."""
+        self.conn.execute("UPDATE drafts SET error = ? WHERE id = ? AND status = 'approved'", (error, draft_id))
 
     def due(self, now: str) -> list[Draft]:
         rows = self.conn.execute(

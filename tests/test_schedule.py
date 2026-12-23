@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from argus_herald.config import ConfigError, Destination, Schedule, load_config
-from argus_herald.models import Post
+from argus_herald.models import Post, PublishResult
 from argus_herald.platforms import DiscordPublisher, PatreonPublisher, TwitterPublisher
 from argus_herald.schedule import choose, free_slots, iso, next_due_in, parse, publish_due, slot_times, suggest
 from argus_herald.store import Store
@@ -96,7 +96,8 @@ def test_publish_due_hands_off_posts_and_skips_missed(tmp_path, gate):
     assert {(r.draft.platform, r.kind) for r in results} == {("twitter", "handed_off"), ("patreon", "missed")}
     assert store.get(made["twitter"]).status == "handed_off"
     missed = store.get(made["patreon"])
-    assert missed.status == "approved" and missed.publish_at is None and missed.note.startswith("Missed its slot")
+    assert missed.status == "approved" and missed.publish_at is None
+    assert missed.error.startswith("Missed its slot") and "the watcher wasn't running" in missed.error
     assert store.get(made["discord"]).status == "approved"
     assert next_due_in(store, NOW) == pytest.approx(7200)
     later = publish_due(store, pubs, {}, {}, None, None, NOW + timedelta(hours=3))
@@ -236,7 +237,7 @@ def test_a_due_draft_that_cannot_be_sent_alerts_once_per_reason(tmp_path, monkey
     for _ in range(3):
         cli._publish_due(config, store, None)
     assert alerts == [("Scheduled post needs you", "twitter: p 1: failed")]
-    assert store.get(draft_id).note == "Scheduled post not sent: no publisher for twitter"
+    assert store.get(draft_id).error.endswith(" UTC not sent: no publisher for twitter")
     assert store.get(draft_id).publish_at is not None  # still tried again until its grace ends
     monkeypatch.setattr(cli, "configured_publishers", lambda config: {"twitter": TwitterPublisher()})
     gates[0] = None
@@ -295,3 +296,56 @@ def test_two_approvals_at_once_never_take_the_same_slot(tmp_path, gate, monkeypa
     slots = sorted(parse(store.get(i).publish_at) for i in ids)
     store.close()
     assert slots[1] - slots[0] >= timedelta(hours=24)
+
+
+def _due(store, note=None, minutes=10):
+    draft_id, _ = store.add_draft(project="p", version="1", platform="twitter", title="", body="hello", link="l")
+    store.transition(draft_id, ("pending",), "approved", note=note)
+    store.set_publish_at(draft_id, iso(NOW - timedelta(minutes=minutes)))
+    return draft_id
+
+
+def test_a_late_send_keeps_the_approvers_note_and_drops_the_reason_it_was_late(tmp_path, gate):
+    store = Store(tmp_path / "s.sqlite")
+    draft_id = _due(store, note="checked by a person")
+    publish_due(store, {}, {}, {}, None, gate, NOW)
+    waiting = store.get(draft_id)
+    assert waiting.note == "checked by a person" and "no publisher for twitter" in waiting.error
+
+    class Posts(TwitterPublisher):
+        def publish(self, draft, env, http):
+            return PublishResult(external_id="1", detail="Posted")
+
+    results = publish_due(store, {"twitter": Posts("api")}, {}, {}, None, gate, NOW)
+    sent = store.get(draft_id)
+    assert [r.kind for r in results] == ["published"]
+    assert (sent.status, sent.note, sent.error) == ("published", "checked by a person", None)
+    store.close()
+
+
+def test_the_same_reason_at_a_new_slot_is_a_new_alert_and_a_missed_slot_names_it(tmp_path, gate):
+    store = Store(tmp_path / "s.sqlite")
+    draft_id = _due(store, note="mine")
+    assert [publish_due(store, {}, {}, {}, None, gate, NOW)[0].repeat for _ in range(2)] == [False, True]
+    store.set_publish_at(draft_id, iso(NOW - timedelta(minutes=5)))
+    assert store.get(draft_id).error is None  # rescheduled: the old slot's reason is gone
+    assert [publish_due(store, {}, {}, {}, None, gate, NOW)[0].repeat for _ in range(2)] == [False, True]
+    (missed,) = publish_due(store, {}, {}, {}, None, gate, NOW + timedelta(hours=7))
+    draft = store.get(draft_id)
+    assert missed.kind == "missed" and draft.error == missed.detail and draft.note == "mine"
+    assert "(no publisher for twitter)" in draft.error and "wasn't running" not in draft.error
+    store.close()
+
+
+def test_a_due_draft_the_gate_refuses_is_reported_once(tmp_path, private_denylist):
+    """The deny-list can gain a term after approval: the draft stays due, and the refusal isn't a new alert
+    on every pass."""
+    from argus_herald.privacy import Gate
+
+    store = Store(tmp_path / "s.sqlite")
+    draft_id = _due(store)
+    pubs = {"twitter": TwitterPublisher()}
+    results = [publish_due(store, pubs, {}, {}, None, Gate(deny_terms=["hello"]), NOW)[0] for _ in range(2)]
+    assert [(r.kind, r.repeat) for r in results] == [("failed", False), ("failed", True)]
+    assert store.get(draft_id).status == "approved"
+    store.close()

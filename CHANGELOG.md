@@ -28,15 +28,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A scheduled draft that can't be sent (no publisher, or no privacy gate) raises one "Scheduled post needs
-  you" alert per reason, not one every 30 seconds until its grace period ends. The reason is the draft's
-  note, and it is still tried again within the grace period.
+  you" alert per reason and slot, not one every 30 seconds until its grace period ends. So does one the privacy
+  gate or its attachments refuse. The reason is shown as the draft's error, the approver's note is kept, and it is
+  still tried again within the grace period. A missed slot names that reason instead of blaming the watcher.
 - Editing a logged post whose kind is no longer offered keeps that kind instead of changing it to the first one.
 - Two approvals at once (the UI and the CLI) no longer take the same schedule slot.
 - One GitHub release or feed item that can't be drafted is reported and tried again on the next poll; the
-  rest of the poll (other repos, feeds, mint, digests) still runs.
+  rest of the poll (other repos, feeds, mint, digests) still runs. A feed item that can never be a post (no text,
+  a link that isn't https) is reported once. A release one destination can't take leaves no drafts for the others.
+- A stored link that isn't `http(s)://` shows as plain text in the review UI, not as an empty link.
 - Assisted drafting doesn't call the model when the link and hashtags leave fewer than 80 characters.
 - The engagement and daily collect throttles recover from an unreadable or future "last run" time, and an
-  engagement run that raises is retried after 10 minutes, not on every watcher pass.
+  engagement run that raises (or can't open `metrics.sqlite`) is retried after 10 minutes, not on every watcher pass.
 - Cloudflare site traffic for a week that reaches the query's 5000-row limit is fetched a day at a time;
   a single day still at the limit is named in the summary as undercounted.
 

@@ -359,3 +359,22 @@ def test_a_feed_item_compose_refuses_is_one_error_event_not_the_end_of_the_poll(
     assert [(e.kind, e.project) for e in events] == [("error", "site"), ("draft", "after")]
     assert not made.feed_seen("site", "1") and made.feed_seen("after", "1")
     made.close()
+
+
+def test_a_feed_item_that_can_never_be_a_post_is_reported_once(tmp_path, monkeypatch) -> None:
+    """A link that isn't public https won't become one: the item is said once and not tried on every poll."""
+    from argus_herald import workflow
+    from argus_herald.feeds import FeedItem
+    from argus_herald.models import Post
+
+    made = Store(tmp_path / "s.sqlite")
+    feed = FeedSource("site", "https://example.org/feed.xml", "note")
+    made.baseline_feed("site", [])
+    item = FeedItem(id="1", title="one", link="http://example.org/x", published="")
+    monkeypatch.setattr(workflow, "read_feed", lambda http, url: [item])
+    monkeypatch.setattr(workflow, "feed_post", lambda feed, it: Post(kind="note", subject="", text="t", link=it.link))
+    config = type("Config", (), {"feeds": [feed]})()
+    (event,) = poll_feeds(config, made, None, [object()])
+    assert event.kind == "error" and "HTTPS" in event.detail and "not tried again" in event.detail
+    assert poll_feeds(config, made, None, [object()]) == []
+    made.close()

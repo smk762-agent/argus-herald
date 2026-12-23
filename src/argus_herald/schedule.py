@@ -7,7 +7,7 @@ whose sibling is already scheduled takes the same time, shifted by its own `offs
 The watcher publishes drafts when they're due. API platforms post; manual platforms (X,
 Patreon) are handed off with a notification, ready to post. A slot missed by more than
 `grace_hours` (the watcher was down) isn't posted late: the draft stays approved, loses its
-time, and gets a note.
+time, and says so in its error. The person's own note on a draft is never touched.
 """
 
 from __future__ import annotations
@@ -115,12 +115,12 @@ def publish_due(
         when = parse(draft.publish_at)
         if now - when > grace:
             store.set_publish_at(draft.id, None)
-            note = (
-                f"Missed its slot at {when:%a %d %b %H:%M} UTC (the watcher wasn't running). "
-                "Pick a new time or publish now."
-            )
-            store.set_note(draft.id, note)
-            results.append(DueResult("missed", draft, note))
+            prefix = _not_sent(draft, "")
+            known = (draft.error or "").startswith(prefix)  # the watcher ran, and this is what stopped it
+            why = draft.error[len(prefix) :] if known else "the watcher wasn't running"
+            missed = f"Missed its slot at {_slot(when)} ({why}). Pick a new time or publish now."
+            store.set_schedule_error(draft.id, missed)
+            results.append(DueResult("missed", draft, missed))
             continue
         publisher = publishers.get(draft.platform)
         if publisher is None:
@@ -131,7 +131,10 @@ def publish_due(
             continue
         try:
             result = publish_draft(store, publisher, draft, env, http, gate=gate)
-        except (ReviewError, OSError, ValueError, HttpError) as exc:
+        except ReviewError as exc:  # refused before anything was sent (the gate, its media): still approved
+            results.append(_still_due(store, draft, str(exc)))
+            continue
+        except (OSError, ValueError, HttpError) as exc:
             results.append(DueResult("failed", draft, str(exc)))
             continue
         except Exception as exc:  # a publisher's own bug costs its draft alone, not the drafts after it
@@ -142,13 +145,22 @@ def publish_due(
     return results
 
 
+def _slot(when: datetime) -> str:
+    return f"{when.astimezone(UTC):%a %d %b %H:%M} UTC"
+
+
+def _not_sent(draft: Draft, detail: str) -> str:
+    return f"Scheduled post for {_slot(parse(draft.publish_at))} not sent: {detail}"
+
+
 def _still_due(store: Store, draft: Draft, detail: str) -> DueResult:
     """A due draft that can't be sent yet. It stays scheduled and is tried again on each pass until its
-    grace period ends, but the reason is kept on the draft, so the same one is reported only once."""
-    note = f"Scheduled post not sent: {detail}"
-    if draft.note == note:
+    grace period ends, but the reason is kept as the draft's error, so the same one is reported only once
+    per slot. Publishing, editing or rescheduling the draft clears it."""
+    error = _not_sent(draft, detail)
+    if draft.error == error:
         return DueResult("failed", draft, detail, repeat=True)
-    store.set_note(draft.id, note)
+    store.set_schedule_error(draft.id, error)
     return DueResult("failed", draft, detail)
 
 

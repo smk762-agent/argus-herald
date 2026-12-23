@@ -50,6 +50,10 @@ class ReviewError(Exception):
     pass
 
 
+class PostRefused(ReviewError):
+    """The post itself can't be drafted (no text, a link that isn't public https), so trying again won't help."""
+
+
 class PrivacyRefused(ReviewError):
     def __init__(self, hits: list[Hit]) -> None:
         super().__init__(describe(hits))
@@ -354,24 +358,29 @@ def _github_release(config: Config, store: Store, publishers: list[Publisher], r
 
 def _drafts_for(store: Store, publishers: list[Publisher], release: Release) -> list[int]:
     """Per-release drafts, for the destinations whose audience wants this package."""
-    ids: list[int] = []
+    # As in compose: every text is made before any draft is stored, so a destination that can't take the
+    # release leaves no drafts behind that nobody is told about.
+    shaped = []
     for publisher in publishers:
         if not publisher.wants([release.project]):
             continue
         rendered = publisher.render(release)
         publisher.validate(rendered.title, rendered.body)
-        rendered, reply = publisher.shape(rendered, release.url)
-        draft_id, created = store.add_draft(
-            project=release.project,
-            version=release.version,
-            platform=publisher.id,
-            title=rendered.title,
-            body=rendered.body,
-            link=release.url,
-            reply=reply,
-        )
-        if created:
-            ids.append(draft_id)
+        shaped.append((publisher, *publisher.shape(rendered, release.url)))
+    ids: list[int] = []
+    with store.transaction():
+        for publisher, rendered, reply in shaped:
+            draft_id, created = store.add_draft(
+                project=release.project,
+                version=release.version,
+                platform=publisher.id,
+                title=rendered.title,
+                body=rendered.body,
+                link=release.url,
+                reply=reply,
+            )
+            if created:
+                ids.append(draft_id)
     return ids
 
 
@@ -462,12 +471,12 @@ def compose(store: Store, publishers: list[Publisher], post: Post, *, post_key: 
     if post.kind not in POST_KINDS and post.kind not in _SOURCE_KINDS:
         raise ReviewError(f"Unknown post kind {post.kind!r}. Use one of: {', '.join(POST_KINDS)}")
     if not post.text.strip() and not post.link.strip():
-        raise ReviewError("A post needs text, a link, or both")
+        raise PostRefused("A post needs text, a link, or both")
     if post.link.strip():
         try:
             check_url(post.link.strip())
         except ValueError as exc:
-            raise ReviewError(f"Link: {exc}") from exc
+            raise PostRefused(f"Link: {exc}") from exc
     if not publishers:
         raise ReviewError("No destinations are enabled")
     key = post_key or f"post:{uuid4().hex[:12]}"
@@ -524,6 +533,10 @@ def poll_feeds(
                 continue
             try:
                 ids = compose(store, targets, post, post_key=f"{feed.name}:{item.id}")
+            except PostRefused as exc:  # the item can't become a post: said once, not on every poll
+                store.mark_feed_seen(feed.name, item.id)
+                events.append(PollEvent("error", feed.name, item.title, detail=f"{exc}; not tried again"))
+                continue
             except (HttpError, OSError, ValueError, ReviewError) as exc:  # this item alone; tried again next poll
                 events.append(PollEvent("error", feed.name, item.title, detail=str(exc)))
                 continue

@@ -7,7 +7,7 @@
 | `gh_traffic` (daily views, uniques, clones) | GitHub traffic API | `GITHUB_TOKEN` |
 | `gh_referrers`, `gh_paths` (snapshot per day) | GitHub traffic API | `GITHUB_TOKEN` |
 | `gh_star_counts` (stars per repo per day) | GitHub repo list | nothing |
-| `gh_stars` (when each star was given; the stargazer's login is stored as a plain SHA-256 hash, enough to de-duplicate but not a secret: anyone can hash a known login, and GitHub lists a public repo's stargazers anyway) | GitHub stargazers API | `GITHUB_TOKEN` |
+| `gh_stars` (when each star was given; the stargazer's login is stored as the first 16 hex characters of the plain SHA-256 of the lowercased login, enough to de-duplicate but not a secret: anyone can hash a known login, and GitHub lists a public repo's stargazers anyway) | GitHub stargazers API | `GITHUB_TOKEN` |
 | `pypi_downloads` (daily, without mirrors, last 180 days) | pypistats.org | nothing |
 | `events` (release times, and published posts with their URL) | PyPI JSON API and the review queue | nothing |
 

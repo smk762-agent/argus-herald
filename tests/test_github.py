@@ -299,3 +299,22 @@ def test_one_github_release_that_cannot_be_drafted_does_not_stop_the_poll(tmp_pa
     assert mint == [1]
     assert not store.seen("argus-cull", "0.4.0", "github") and store.seen("argus-cull", "0.5.0", "github")
     store.close()
+
+
+def test_a_release_one_destination_cannot_take_leaves_no_drafts_behind(tmp_path):
+    """The destination before it must not keep a draft that the poll event doesn't name."""
+    from argus_herald.models import Release
+    from argus_herald.platforms import LengthError
+    from argus_herald.workflow import _drafts_for
+
+    class TooLong(PatreonPublisher):
+        def validate(self, title, body):
+            raise LengthError("too long")
+
+    store = Store(tmp_path / "s.sqlite")
+    release = Release("demo", "1.0", "A demo", "https://e.org", None, {}, False)
+    with pytest.raises(LengthError):
+        _drafts_for(store, [TwitterPublisher(), TooLong()], release)
+    assert store.list_drafts() == []
+    assert len(_drafts_for(store, [TwitterPublisher(), PatreonPublisher()], release)) == 2
+    store.close()
