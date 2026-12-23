@@ -633,7 +633,49 @@ def test_a_public_name_that_resolves_to_a_local_address_is_not_fetched(monkeypat
     rows, problems = mastodon_samples(http, [Post("mastodon", url, T0)], T0)
     assert asked == ["127.0.0.1.nip.io"]  # refused for the address given here, not by a real lookup
     assert rows == [] and http.calls == []
-    assert problems and "not a public host" in problems[0]
+    assert problems and problems[0].startswith(f"mastodon: not sampled, {url}: ")
+
+
+def test_a_mastodon_request_goes_to_the_address_that_was_checked(monkeypatch):
+    """The host is looked up once: a second answer (DNS rebinding) is never asked for."""
+    import functools
+
+    import httpx
+
+    from argus_herald import engagement
+    from argus_herald.engagement import Post, mastodon_samples
+    from argus_herald.http import HttpClient
+
+    answers, sent = [["93.184.215.14"], ["127.0.0.1"]], []
+
+    def reply(request):
+        sent.append(request)
+        return httpx.Response(200, json={"favourites_count": 5})
+
+    monkeypatch.setattr(engagement, "RESOLVE", lambda host, port: answers.pop(0))
+    pinned = functools.partial(engagement.net.fetch, transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(engagement.net, "fetch", pinned)
+    rows, problems = mastodon_samples(HttpClient(), [Post("mastodon", TOOT, T0)], T0)
+    assert problems == [] and rows[0]["likes"] == 5
+    assert len(answers) == 1 and len(sent) == 1
+    assert sent[0].url.host == "93.184.215.14" and sent[0].headers["host"] == "mapstodon.space"
+    assert sent[0].extensions["sni_hostname"] == "mapstodon.space"
+    answers[:] = [["93.184.215.14"]]
+    gone = functools.partial(pinned, transport=httpx.MockTransport(lambda request: httpx.Response(404)))
+    monkeypatch.setattr(engagement.net, "fetch", gone)
+    assert "not found (deleted?)" in mastodon_samples(HttpClient(), [Post("mastodon", TOOT, T0)], T0)[1][0]
+
+
+def test_a_failed_lookup_is_not_called_a_private_host(monkeypatch):
+    from argus_herald import engagement
+    from argus_herald.engagement import Post, mastodon_samples
+
+    def fails(host, port):
+        raise OSError("no answer")
+
+    monkeypatch.setattr(engagement, "RESOLVE", fails)
+    _rows, problems = mastodon_samples(Fake(), [Post("mastodon", TOOT, T0)], T0)
+    assert "resolve" in problems[0] and "public" not in problems[0]
 
 
 @pytest.mark.parametrize(

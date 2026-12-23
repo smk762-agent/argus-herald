@@ -25,6 +25,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
@@ -35,7 +36,7 @@ from argus_herald.config import Audience, DraftingSettings
 from argus_herald.http import Http, HttpClient, HttpError, LanHttpClient, check_lan_url
 from argus_herald.models import Post
 from argus_herald.platforms import Publisher
-from argus_herald.privacy import Gate
+from argus_herald.privacy import PLACEHOLDER, Gate
 
 MAX_ITEMS = 3
 MIN_BUDGET = 80  # fewer characters than this and a model can't write a useful post
@@ -203,11 +204,29 @@ def configured_backend(settings: DraftingSettings, env: Mapping[str, str], http:
         return None, f"assisted drafting is off: {exc}"
 
 
+RESOLVE: Callable[[str], list[str]] | None = None  # how a node's name is resolved; None: the system resolver
+# Cloud metadata services at private addresses, which the link-local test doesn't cover (AWS over IPv6, Alibaba).
+_METADATA = frozenset(ipaddress.ip_address(ip) for ip in ("fd00:ec2::254", "100.100.100.200"))
+
+
+def _system_resolve(host: str) -> list[str]:
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+
+
+def _local_node(address: str) -> bool:
+    """True for an address of this machine or a private network that isn't a metadata service's."""
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    # ::ffff:169.254.169.254 reaches the metadata address; early 3.12 releases don't unwrap it.
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not (ip.is_link_local or ip.is_global or ip in _METADATA)
+
+
 def _on_node(base_url: str, node_url: str | None) -> str:
     """*base_url* moved to the node a GPU lease names (its scheme, host and port; our path kept), or
     unchanged without one. Draft inputs stay local: the node must be this machine or the LAN over
-    either scheme (https to anywhere is only for a URL the operator configured), and never a
-    link-local address such as a cloud metadata service."""
+    either scheme (https to anywhere is only for a URL the operator configured), and never a cloud
+    metadata service. A LAN name is resolved and each of its addresses checked, since
+    metadata.google.internal looks like one."""
     if not node_url:
         return base_url
     node, ours = urlsplit(node_url), urlsplit(base_url)
@@ -216,15 +235,16 @@ def _on_node(base_url: str, node_url: str | None) -> str:
         check_lan_url(urlunsplit(("http", node.netloc, "", "", "")))
     except ValueError as exc:
         raise refused from exc
+    host = node.hostname or ""
     try:
-        ip = ipaddress.ip_address((node.hostname or "").split("%", 1)[0])
-    except ValueError:
-        link_local = False  # a host name: check_lan_url allowed only localhost and LAN suffixes
-    else:
-        # ::ffff:169.254.169.254 reaches the metadata address; early 3.12 releases don't unwrap it.
-        mapped = getattr(ip, "ipv4_mapped", None)
-        link_local = ip.is_link_local or bool(mapped and mapped.is_link_local)
-    if node.scheme not in ("http", "https") or link_local:
+        ipaddress.ip_address(host.split("%", 1)[0])
+        addresses = [host]
+    except ValueError:  # a host name: check_lan_url allowed only localhost and LAN suffixes
+        try:
+            addresses = (RESOLVE or _system_resolve)(host)
+        except (OSError, UnicodeError) as exc:
+            raise DraftingError(f"the GPU broker's model node {host} can't be resolved") from exc
+    if node.scheme not in ("http", "https") or not addresses or not all(map(_local_node, addresses)):
         raise refused
     return urlunsplit((node.scheme, node.netloc, ours.path, "", "")).rstrip("/")
 
@@ -368,13 +388,18 @@ def repair(text: str, publisher: Publisher, link: str, request: Request) -> tupl
     return "\n".join(lines).strip(), done
 
 
+def scrubber(backend: Backend, gate: Gate | None) -> Callable[[str], str]:
+    """What private text goes through before *backend* sees it: the gate's scrub for a remote model, nothing
+    for a local one. Facts are scrubbed with it before they are cut to length, so no value is cut in half first."""
+    return gate.scrub if backend.remote and gate is not None else str
+
+
 def draft(backend: Backend, publisher: Publisher, request: Request, link: str, gate: Gate | None) -> str:
     """Generate the post text, checked against the rules. Raises DraftingError to fall back."""
-    scrub: Callable[[str], str] = str  # a local model gets the text as it is
+    scrub = scrubber(backend, gate)
     if backend.remote:
         if gate is None:
             raise DraftingError("privacy gate unavailable; nothing is sent to a remote model without it")
-        scrub = gate.scrub
         if scrub(request.opening) != request.opening:  # the post must start with it, so no draft could pass
             raise DraftingError("the opening line has private text; it is not sent to a remote model")
 
@@ -383,6 +408,12 @@ def draft(backend: Backend, publisher: Publisher, request: Request, link: str, g
         could hide them from a rule anchored to the end; this pass covers the whole of what is sent."""
         return clean(backend.generate(scrub(system), scrub(prompt)))
 
+    def broken_rules(text: str) -> list[str]:
+        found = problems(text, publisher, link, request)
+        if backend.remote and PLACEHOLDER.search(text):
+            found.append("it repeated a [placeholder] that stands for removed text; leave that out")
+        return found
+
     chars = budget(publisher, link)
     if chars < MIN_BUDGET:
         raise DraftingError(f"the link and hashtags leave {chars} characters on {publisher.label}; too few to draft")
@@ -390,10 +421,10 @@ def draft(backend: Backend, publisher: Publisher, request: Request, link: str, g
     # The facts are already joined, one value to a line end: scrub each line too, for the same anchored rules.
     facts = "\n".join(scrub(line) for line in scrub(request.facts).split("\n"))
     text = ask(system, facts)
-    broken = problems(text, publisher, link, request)
+    broken = broken_rules(text)
     if broken:
         text, _done = repair(text, publisher, link, request)
-        broken = problems(text, publisher, link, request)
+        broken = broken_rules(text)
     if broken:
         retry = (
             facts
@@ -402,10 +433,10 @@ def draft(backend: Backend, publisher: Publisher, request: Request, link: str, g
             + ". Write it again, following every rule."
         )
         text = ask(system, retry)
-        broken = problems(text, publisher, link, request)
+        broken = broken_rules(text)
         if broken:
             text, _done = repair(text, publisher, link, request)
-            broken = problems(text, publisher, link, request)
+            broken = broken_rules(text)
     if broken:
         raise DraftingError("assisted draft broke the rules twice: " + "; ".join(broken))
     return text

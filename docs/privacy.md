@@ -3,7 +3,7 @@
 Every draft passes a privacy gate on approve and again on publish. A hit refuses the draft; text is never rewritten. It catches:
 
 - private and link-local IPs, home and mount paths, email addresses (except `example.*`, `*.invalid` and GitHub noreply), and LAN hostnames (`.lan`, `.local`, `.internal`, …);
-- crypto addresses (EVM, Base58Check with a valid checksum, bech32, ENS names), except those in `privacy.allow_addresses`;
+- crypto addresses (EVM, Base58Check with a valid checksum, bech32, ENS names and subnames), except those in `privacy.allow_addresses`;
 - timezone offsets attached to a timestamp, as in a pasted log or `git log` line (`+00:00` and `Z` are fine);
 - any term in your private deny-list, and any regex in `privacy.patterns`.
 

@@ -490,3 +490,76 @@ def test_no_model_call_when_the_link_and_hashtags_leave_no_room():
         )
     assert chat.prompts == []
     assert budget(x(), "https://e.org") == 255
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["169.254.169.254"],  # metadata.google.internal
+        ["192.168.0.7", "169.254.169.254"],
+        ["::ffff:169.254.169.254"],
+        ["fe80::1%eth0"],
+        ["fd00:ec2::254"],
+        ["93.184.215.14"],  # a LAN name that leaves the LAN
+        [],
+        None,
+    ],
+)
+def test_a_lease_node_name_must_resolve_to_the_lan(monkeypatch, addresses):
+    from argus_herald import drafting
+
+    def resolve(host):
+        assert host == "metadata.google.internal"
+        if addresses is None:
+            raise OSError("unknown")
+        return addresses
+
+    monkeypatch.setattr(drafting, "RESOLVE", resolve)
+    chat, gpu = Seen(GOOD), Coordinator("http://metadata.google.internal")
+    with pytest.raises(DraftingError, match="isn't on this machine or the LAN|can't be resolved"):
+        OpenAICompatible(chat, "http://localhost/v1", "m", gpu=gpu).generate("s", "p")
+    assert not getattr(chat, "urls", None)
+
+
+class RemoteModel(Backend):
+    remote = True
+
+    def __init__(self, *replies):
+        super().__init__("m")
+        self.replies, self.calls = list(replies), []
+
+    def generate(self, system, prompt):
+        self.calls.append((system, prompt))
+        return self.replies.pop(0) if self.replies else "#news"
+
+
+def test_notes_are_scrubbed_before_they_are_cut(tmp_path):
+    """A private value across the cut would lose its end, and with it the part the gate knows it by."""
+    from argus_herald.digest import _digest_facts, _headline_facts
+    from argus_herald.digest import window_of as window
+
+    settings, store, digest_id = _digest(tmp_path)
+    term = "zz private codename"
+    gate = Gate(deny_terms=[term])
+    row = dict(store.release("argus-lens", "0.13.0"))
+    for cut, facts in (
+        (1500, lambda r, s: _headline_facts(r, s)),
+        (500, lambda r, s: _digest_facts(store, window(store.digest(digest_id)), [r], s)),
+        (118, lambda r, s: _digest_facts(store, window(store.digest(digest_id)), [r], s)),
+    ):
+        notes = "- " + ("word " * 400)[: cut - 13] + " " + term + " tail"
+        row["notes"] = notes
+        assert "zz priv" in facts(row, str)  # the cut falls inside the term
+        assert "zz priv" not in facts(row, gate.scrub)
+    store.close()
+
+
+def test_a_remote_draft_that_repeats_a_placeholder_is_refused():
+    gate = Gate(deny_terms=["zz-term"])
+    req = Request("headline", "Fixes a bug zz-term found")
+    model = RemoteModel("Fixes a bug [name] found.", "Fixes a bug.")
+    assert draft(model, x(), req, "", gate) == "Fixes a bug."
+    assert "[placeholder]" in model.calls[1][1]
+    # A local model's text is its own: nothing was replaced in what it was sent.
+    local = OpenAICompatible(Chat("Adds [name] fields."), "http://localhost/v1", "m")
+    assert draft(local, x(), req, "", None) == "Adds [name] fields."

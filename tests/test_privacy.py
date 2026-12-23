@@ -26,7 +26,7 @@ def rules(gate, text):
         ("ula fd12:3456::1", [("private-ip", "fd12:3456::1")]),
         ("public 8.8.8.8, loopback 127.0.0.1, version 1.2.3.4", []),
         ("see /home/alice/project", [("home-path", "/home/alice")]),
-        (r"C:\Users\bob\file", [("home-path", "C:\\Users\\")]),
+        (r"C:\Users\bob\file", [("home-path", "C:\\Users\\bob")]),
         ("mail bob@corp.test", [("email", "bob@corp.test")]),
         ("alice@example.org and 1+dev@users.noreply.github.com", []),
         ("host printer.lan answered", [("lan-host", "printer.lan")]),
@@ -37,7 +37,16 @@ def rules(gate, text):
         ("send to example-name.eth", [("crypto-address", "example-name.eth")]),
         ("send to example-name.eth. Thanks", [("crypto-address", "example-name.eth")]),
         ("send to example-name.eth.", [("crypto-address", "example-name.eth")]),
-        ("see example-name.eth.limo", []),
+        ("see example-name.eth.limo", [("crypto-address", "example-name.eth")]),
+        ("see example-name.eth.link.", [("crypto-address", "example-name.eth")]),
+        ("see example-name.eth.example and example-name.eth.limousine", []),
+        ("pay pay.example-name.eth now", [("crypto-address", "pay.example-name.eth")]),
+        ("so...example-name.eth", [("crypto-address", "example-name.eth")]),
+        ("on db.nas.lan today", [("lan-host", "db.nas.lan")]),
+        ("in my_x.db.nas.lan", [("lan-host", "db.nas.lan")]),
+        (r"in C:\Users\bob\x", [("home-path", r"C:\Users\bob")]),
+        (r"in C:\Users\Bob Smith\x", [("home-path", r"C:\Users\Bob Smith")]),
+        ("in C:\\Users\\", [("home-path", "C:\\Users\\")]),
         ("send to _example-name.eth_", [("crypto-address", "example-name.eth")]),
         ("send to __example-name.eth.__", [("crypto-address", "example-name.eth")]),
         ("call my_name.eth and name.eth_call", []),
@@ -188,3 +197,12 @@ def test_a_deny_list_that_is_not_utf8_fails_closed_without_showing_it(private_de
     with pytest.raises(GateUnavailable, match="isn't UTF-8") as caught:
         load_gate({})
     assert "caf" not in str(caught.value) and caught.value.__cause__ is None
+
+
+def test_scrub_leaves_no_part_of_a_longer_host_or_windows_path_and_keeps_its_own_placeholders():
+    text = r"db.nas.lan, C:\Users\Bob Smith\notes, pay.example-name.eth"
+    assert Gate().scrub(text) == r"[host], [path]\notes, [address]"
+    names = Gate(deny_terms=["name", "zz-term"])  # the term is also what a placeholder says
+    once = names.scrub("zz-term and a name")
+    assert once == "[name] and a [name]"
+    assert names.scrub(once) == once

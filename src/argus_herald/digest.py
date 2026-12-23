@@ -22,6 +22,7 @@ import os
 import re
 import sqlite3
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -147,12 +148,13 @@ def _bullets(notes: str) -> tuple[list[str], list[str]]:
     return [join(b) for b in bullets], [join(b) for b in added]  # type: ignore[arg-type]
 
 
-def highlight(notes: str, summary: str = "", limit: int = 120) -> str:
+def highlight(notes: str, summary: str = "", limit: int = 120, scrub: Callable[[str], str] = str) -> str:
     """One line for a release: the first sentence of the first Added bullet, else of the first
-    bullet, else the summary."""
+    bullet, else the summary. *scrub* runs before anything is cut off."""
     bullets, added = _bullets(notes)
     chosen = (added or bullets or [summary])[0] if (added or bullets or summary) else ""
     chosen = " ".join(_LINK.sub(r"\1", chosen).replace("**", "").split())
+    chosen = scrub(chosen)
     first = re.split(r"(?<=[.!?])\s+(?=[A-Z`*(\[])", chosen, maxsplit=1)[0].strip().rstrip(".")
     if len(first) > limit:
         cut = first[: limit - 1]
@@ -379,20 +381,24 @@ def write_page(store: Store, settings: DigestSettings, digest_id: int, slug: str
     return f"wrote {path}"
 
 
-def _digest_facts(store: Store, window: Window, rows: list[sqlite3.Row]) -> str:
+def _digest_facts(store: Store, window: Window, rows: list[sqlite3.Row], scrub: Callable[[str], str] = str) -> str:
+    """The digest's facts for a model. *scrub* (see drafting.scrubber) runs before the notes are cut: a private
+    value across the cut would lose the part the gate knows it by."""
     picks = {row["id"]: suggested for row, _line, suggested in notable(store, rows)}
     lines = [f"Releases from {period_label(window)}, oldest first:"]
     for row in sorted(rows, key=lambda r: r["released_at"]):
         mark = " (a notable release)" if picks.get(row["id"]) else ""
-        lines.append(f"- {row['project']} {row['version']}{mark}: {highlight(row['notes'], row['summary'])}")
-        notes = " ".join(row["notes"].split())[:500]
+        lines.append(
+            f"- {row['project']} {row['version']}{mark}: {highlight(row['notes'], row['summary'], scrub=scrub)}"
+        )
+        notes = scrub(" ".join(row["notes"].split()))[:500]
         if notes:
             lines.append(f"  Release notes: {notes}")
     return "\n".join(lines)
 
 
-def _headline_facts(row: sqlite3.Row) -> str:
-    notes = row["notes"].strip()[:1500]
+def _headline_facts(row: sqlite3.Row, scrub: Callable[[str], str] = str) -> str:
+    notes = scrub(row["notes"].strip())[:1500]
     return f"Release: {row['project']} {row['version']}\nSummary: {row['summary']}\nRelease notes:\n{notes}"
 
 
@@ -411,12 +417,13 @@ def _assisted(backend, publisher: Publisher, request, link: str, subject: str, g
 
 
 def _digest_draft(store, window, mine, publisher, link, subject, backend, gate):
-    from argus_herald.drafting import Request
+    from argus_herald.drafting import Request, scrubber
 
     picks = notable(store, mine)
+    scrub = scrubber(backend, gate) if backend else str
     opening = social_text(window, mine, picks, 0)
     rendered, drafted_by, note = _assisted(
-        backend, publisher, Request("digest", _digest_facts(store, window, mine), opening), link, subject, gate
+        backend, publisher, Request("digest", _digest_facts(store, window, mine, scrub), opening), link, subject, gate
     )
     if rendered is None:
         rendered = render_for(publisher, lambda n: social_text(window, mine, picks, n), link, subject)
@@ -507,11 +514,12 @@ def _withdraw(store: Store, drafts, force: bool) -> None:
 
 
 def _headline_draft(row, publisher, backend, gate):
-    from argus_herald.drafting import Request
+    from argus_herald.drafting import Request, scrubber
 
+    scrub = scrubber(backend, gate) if backend else str
     subject = f"{row['project']} {row['version']}"
     rendered, drafted_by, note = _assisted(
-        backend, publisher, Request("headline", _headline_facts(row)), row["url"], subject, gate
+        backend, publisher, Request("headline", _headline_facts(row, scrub)), row["url"], subject, gate
     )
     if rendered is None:
         release = Release(

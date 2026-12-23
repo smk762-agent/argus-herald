@@ -61,6 +61,8 @@ def gate(private_denylist):
 @pytest.fixture(autouse=True)
 def no_dns(monkeypatch):
     # Tests never resolve a real name: every host a collector checks reads as one public address.
-    from argus_herald import engagement
+    # A GPU lease's node reads as one LAN address.
+    from argus_herald import drafting, engagement
 
     monkeypatch.setattr(engagement, "RESOLVE", lambda host, port: ["93.184.215.14"])
+    monkeypatch.setattr(drafting, "RESOLVE", lambda host: ["192.168.0.7"])

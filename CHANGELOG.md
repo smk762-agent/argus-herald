@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The review UI renders a link (a draft's, a handoff's, a logged post's, the dashboard's) as an `href`
   only when it is `http(s)://`; a feed's `javascript:` link is no longer clickable.
 - Mastodon engagement checks every address a post's host resolves to and samples it only when all are
-  public, so a public name that resolves to this machine or the LAN (`127.0.0.1.nip.io`) is not fetched.
+  public, so a public name that resolves to this machine or the LAN (`127.0.0.1.nip.io`) is not fetched. The
+  request goes to the address that was checked, so a second DNS answer can't redirect it. This needs `httpx`, now
+  a dependency, and ignores proxy settings from the environment.
 - A GPU lease naming an IPv4-mapped link-local node (`[::ffff:169.254.169.254]`) is refused on every
   supported Python.
 - Drafting with a remote model scrubs the instructions as well as the facts: an audience's `description` and
@@ -20,6 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The privacy gate catches an ENS name that ends a sentence or sits in Markdown emphasis (`_name.eth_`); the
   full stop or underscore used to hide it. A LAN hostname, home path, local IPv6 address or `UTC+5` in `_…_`
   is caught too.
+- The privacy gate also catches an ENS subname (`pay.name.eth`) and a name in a public gateway's host
+  (`name.eth.limo`, `name.eth.link`). A hit on a LAN host or Windows path covers the whole host and the user name,
+  so a scrub leaves no part behind. A hit accepted earlier on such a draft has to be accepted again.
+- Drafting with a remote model scrubs release notes before cutting them to length, so a private value across the
+  cut isn't sent in part. A draft that repeats a scrub placeholder such as `[name]` is refused.
+- A GPU lease naming a node by a LAN name is refused unless the name resolves only to this machine or a private
+  network (`metadata.google.internal` passed before).
 - A websocket from a foreign Host is closed with code 1008 instead of being sent an HTTP response.
 
 ### Changed
