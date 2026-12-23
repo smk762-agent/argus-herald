@@ -127,7 +127,8 @@ def test_a_remote_backend_gets_no_private_text_in_any_part_of_a_call(tmp_path, g
 
 
 def test_text_added_around_a_private_value_does_not_hide_it_from_the_gate():
-    """An ENS name before the prompt's own full stop, and a pattern anchored to the end of the facts on the retry."""
+    """A pattern anchored to the end of the text, before the prompt's own full stop, at the end of a line of
+    the facts, and at the end of the facts on the retry."""
     calls = []
 
     class Remote(Backend):
@@ -140,11 +141,11 @@ def test_text_added_around_a_private_value_does_not_hide_it_from_the_gate():
     gate = Gate(patterns={"ticket": r"ticket-\d+$"})
     audience = Audience(description="fans of example-name.eth", tone="as in ticket-12")
     with pytest.raises(DraftingError, match="twice"):
-        draft(Remote("m"), x(audience), Request("headline", "Fixes ticket-34"), "", gate)
+        draft(Remote("m"), x(audience), Request("headline", "Summary: ticket-56\nFixes ticket-34"), "", gate)
     assert len(calls) == 2
     for system, prompt in calls:
         assert "fans of [address]." in system and "as in [redacted]." in system
-        assert prompt.startswith("Fixes [redacted]")
+        assert prompt.startswith("Summary: [redacted]\nFixes [redacted]")
 
 
 def test_backend_config_and_urls(tmp_path):

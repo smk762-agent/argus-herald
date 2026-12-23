@@ -259,7 +259,7 @@ def budget(publisher: Publisher, link: str) -> int:
 
 def system_prompt(publisher: Publisher, request: Request, chars: int, scrub: Callable[[str], str] = str) -> str:
     """The instructions. *scrub* runs on the config's text by itself: the full stop added after it here
-    would hide a value that a gate rule only matches at the end of the text (an ENS name)."""
+    would hide a value that a rule only matches at the end of the text (a config pattern ending in ``$``)."""
     audience: Audience | None = publisher.audience
     lines = [
         f"You write short posts for {publisher.label} announcing releases of open-source software.",
@@ -386,7 +386,9 @@ def draft(backend: Backend, publisher: Publisher, request: Request, link: str, g
     chars = budget(publisher, link)
     if chars < MIN_BUDGET:
         raise DraftingError(f"the link and hashtags leave {chars} characters on {publisher.label}; too few to draft")
-    system, facts = system_prompt(publisher, request, chars, scrub), scrub(request.facts)
+    system = system_prompt(publisher, request, chars, scrub)
+    # The facts are already joined, one value to a line end: scrub each line too, for the same anchored rules.
+    facts = "\n".join(scrub(line) for line in scrub(request.facts).split("\n"))
     text = ask(system, facts)
     broken = problems(text, publisher, link, request)
     if broken:

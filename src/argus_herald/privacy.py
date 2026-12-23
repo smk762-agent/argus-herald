@@ -47,7 +47,8 @@ _EVM = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")
 _BASE58 = re.compile(r"(?<![0-9A-Za-z])[1-9A-HJ-NP-Za-km-z]{26,35}(?![0-9A-Za-z])")
 _BECH32 = re.compile(r"(?i)(?<![0-9a-z])(bc|ltc|tb)1[02-9ac-hj-np-z]{11,71}(?![0-9a-z])")
 # Like an IPv4 address, a name may end a sentence; only a dot with more name after it ("x.eth.limo") is a longer host.
-_ENS = re.compile(r"(?i)(?<![\w.-])[a-z0-9-]{3,}\.eth(?![\w-])(?!\.\w)")
+# Underscores around it (Markdown emphasis) are not part of it; one that joins it to a word ("my_name.eth") is.
+_ENS = re.compile(r"(?i)(?<![^\W_])(?<![.-])(?<![^\W_]_)[a-z0-9-]{3,}\.eth(?!-|_*[^\W_])(?!\.[^\W_])")
 # A clock time followed by a non-zero numeric offset: "17:58:06 -0500", "10:00+05:30",
 # "2026-11-15T09:00:00-05:00", git's default "17:58:06 2026 -0500", or "UTC+5" / "GMT-5".
 # +00:00 and Z are fine.
