@@ -797,3 +797,44 @@ def test_a_publish_that_may_be_out_asks_before_publishing_again(tmp_path, monkey
     client.post("/drafts/1/publish", data={"csrf": _csrf(page.text)}, follow_redirects=True)
     client.post("/drafts/1/publish", data={"csrf": _csrf(page.text), "retry_unknown": "1"}, follow_redirects=True)
     assert asked == [False, True]
+
+
+def test_a_link_that_is_not_http_is_never_rendered_as_an_href(tmp_path):
+    """A feed or GitHub item's link reaches the draft as data. A "javascript:" link must not become a
+    clickable href in the review UI, on the draft page or in the queue."""
+    app, config = _app(tmp_path)
+    store = Store(config.store_path)
+    store.add_draft(
+        project="feed-item",
+        version="1",
+        platform="twitter",
+        title="",
+        body="hello",
+        link="javascript:alert(document.cookie)",
+    )
+    store.close()
+    client = TestClient(app)
+    for page in (client.get("/drafts/3"), client.get("/")):
+        assert page.status_code == 200
+        assert "javascript:" not in page.text
+    assert 'href="https://pypi.org/project/argus-atlas/0.2.0/"' in client.get("/drafts/1").text
+    from argus_herald.ui.app import http_url
+
+    for bad in ("javascript:x", " https://e.org", "https://e.org\n", "data:text/html,x", "//e.org", None, 3):
+        assert http_url(bad) == ""
+    assert http_url("HTTPS://e.org/a?b=1") == "HTTPS://e.org/a?b=1"
+
+
+def test_a_websocket_from_a_foreign_host_is_closed_not_answered_with_http(tmp_path):
+    """The Host guard covers websockets too: a rebinding page's socket is closed with 1008 (policy),
+    not sent HTTP response messages, which a websocket scope can't carry."""
+    from starlette.websockets import WebSocketDisconnect
+
+    app, _config = _app(tmp_path)
+    client = TestClient(app)
+    with (
+        pytest.raises(WebSocketDisconnect) as closed,
+        client.websocket_connect("/ws", headers={"host": "attacker.example"}),
+    ):
+        pass
+    assert closed.value.code == 1008

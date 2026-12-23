@@ -14,10 +14,10 @@
     <div>
       {% if group.kind == "release" %}
       <h2>{{ group.project }} <span>{{ group.version }}</span></h2>
-      <a class="quiet" href="{{ group.link }}">PyPI release</a>
+      <a class="quiet" href="{{ group.link | http_url }}">PyPI release</a>
       {% else %}
       <h2>{{ group.label }} <span class="kind">{{ group.kind }}</span></h2>
-      {% if group.link %}<a class="quiet" href="{{ group.link }}">Link</a>{% endif %}
+      {% if group.link %}<a class="quiet" href="{{ group.link | http_url }}">Link</a>{% endif %}
       {% endif %}
     </div>
     {% if group.pending %}

@@ -20,6 +20,7 @@ from starlette.responses import FileResponse, HTMLResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
+from starlette.websockets import WebSocketClose
 
 from argus_herald import mint
 from argus_herald.config import Config, Destination
@@ -155,6 +156,16 @@ def assert_ui_bind(host: str, env: Mapping[str, str]) -> None:
     )
 
 
+_HTTP_URL = re.compile(r"https?://[^\s\x00-\x1f\x7f]+", re.IGNORECASE)
+
+
+def http_url(value: object) -> str:
+    """*value* when it is an http(s) URL, else "". Every link a template renders from stored or
+    fetched data goes through it: autoescaping keeps a value inside its attribute, but a feed's
+    "javascript:..." link would still run when a reviewer clicks it."""
+    return value if isinstance(value, str) and _HTTP_URL.fullmatch(value) else ""
+
+
 def create_app(
     config: Config,
     env: Mapping[str, str] | None = None,
@@ -164,6 +175,7 @@ def create_app(
     token = (settings.get("ARGUS_HERALD_UI_TOKEN") or "").strip()
     secret = _session_key(_session_secret(config, settings), token)
     templates = Jinja2Templates(directory=str(_ROOT / "templates"))
+    templates.env.filters["http_url"] = http_url
     state = {
         "config": config,
         "env": settings,
@@ -577,6 +589,9 @@ class _LoopbackHostOnly:
             except ValueError:
                 host = ""
             if host not in self.allowed:
+                if scope["type"] == "websocket":  # HTTP messages aren't valid here: refuse with a close
+                    await WebSocketClose(code=1008)(scope, receive, send)
+                    return
                 response = Response("This review UI only answers on this machine's own address.", status_code=400)
                 await response(scope, receive, send)
                 return

@@ -215,9 +215,13 @@ def _on_node(base_url: str, node_url: str | None) -> str:
     except ValueError as exc:
         raise refused from exc
     try:
-        link_local = ipaddress.ip_address((node.hostname or "").split("%", 1)[0]).is_link_local
+        ip = ipaddress.ip_address((node.hostname or "").split("%", 1)[0])
     except ValueError:
         link_local = False  # a host name: check_lan_url allowed only localhost and LAN suffixes
+    else:
+        # ::ffff:169.254.169.254 reaches the metadata address; early 3.12 releases don't unwrap it.
+        mapped = getattr(ip, "ipv4_mapped", None)
+        link_local = ip.is_link_local or bool(mapped and mapped.is_link_local)
     if node.scheme not in ("http", "https") or link_local:
         raise refused
     return urlunsplit((node.scheme, node.netloc, ours.path, "", "")).rstrip("/")

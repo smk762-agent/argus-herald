@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The review UI renders a link (a draft's, a handoff's, a logged post's, the dashboard's) as an `href`
+  only when it is `http(s)://`; a feed's `javascript:` link is no longer clickable.
+- Mastodon engagement checks every address a post's host resolves to and samples it only when all are
+  public, so a public name that resolves to this machine or the LAN (`127.0.0.1.nip.io`) is not fetched.
+- A GPU lease naming an IPv4-mapped link-local node (`[::ffff:169.254.169.254]`) is refused on every
+  supported Python.
+- A websocket from a foreign Host is closed with code 1008 instead of being sent an HTTP response.
+
 ### Changed
 
 - Requires argus-cortex 0.23 (`>=0.23.0,<0.24`, also for the `gpu` extra); CI runs argus-ci v1.4.0. The digest page
