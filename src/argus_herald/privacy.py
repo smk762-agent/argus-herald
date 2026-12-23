@@ -32,28 +32,33 @@ DEFAULT_DENYLIST = Path.home() / ".config" / "argus-herald" / "opsec-denylist.tx
 AUDITOR_DENYLIST_ENV = "AI_AUDIT_OPSEC_DENYLIST"
 AUDITOR_DENYLIST = Path.home() / ".config" / "ai-code-auditor" / "opsec-denylist.txt"
 
+# Where a value starts and ends. Underscores around it (Markdown emphasis) are not part of it; one that joins
+# it to a word ("my_name.eth", "config.local_settings") is.
+_START = r"(?<![^\W_])(?<![^\W_]_)"
+_END = r"(?!_*[^\W_])"
 # An address may end a sentence ("... at 192.168.200.9."), so only a dot followed by a digit
 # means "part of a longer dotted number".
 _IPV4 = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,3}(?:\.\d{1,3}){3})(?!\d)(?!\.\d)")
 _SHARED = ipaddress.IPv4Network("100.64.0.0/10")  # RFC 6598: neither private nor global to ipaddress
-_IPV6_LOCAL = re.compile(r"(?i)\b(fe80|fc[0-9a-f]{2}|fd[0-9a-f]{2}):[0-9a-f:]+")
-_PATHS = re.compile(r"(?<![\w.])(/home/[\w.-]+|/Users/[\w.-]+|/root/|/mnt/[\w.-]+|/media/[\w.-]+|[A-Za-z]:\\Users\\)")
+_IPV6_LOCAL = re.compile(rf"(?i){_START}(fe80|fc[0-9a-f]{{2}}|fd[0-9a-f]{{2}}):[0-9a-f:]+")
+_PATHS = re.compile(
+    _START + r"(?<!\.)(/home/[\w.-]+|/Users/[\w.-]+|/root/|/mnt/[\w.-]+|/media/[\w.-]+|[A-Za-z]:\\Users\\)"
+)
 # The address ends where its letters end: an underscore after it (Markdown emphasis) is not part of it.
 # Addresses that run into each other ("a@b.c.d@e.f") are one hit, so none of them is left half-matched.
 _EMAIL = re.compile(r"\b[\w.+-]+@(?:[\w.+-]+@)*([\w-]+\.)+[A-Za-z]{2,}(?![A-Za-z0-9])")
 _EMAIL_OK = re.compile(r"(?i)@(example\.(com|org|net)|[\w.-]+\.invalid|users\.noreply\.github\.com)$")
-_LAN_HOST = re.compile(r"(?i)\b[a-z0-9-]+\.(lan|local|internal|home\.arpa|localdomain)\b")
+_LAN_HOST = re.compile(rf"(?i){_START}[a-z0-9-]+\.(lan|local|internal|home\.arpa|localdomain){_END}")
 _EVM = re.compile(r"(?<![0-9A-Za-z])0x[0-9a-fA-F]{40}(?![0-9A-Za-z])")
 _BASE58 = re.compile(r"(?<![0-9A-Za-z])[1-9A-HJ-NP-Za-km-z]{26,35}(?![0-9A-Za-z])")
 _BECH32 = re.compile(r"(?i)(?<![0-9a-z])(bc|ltc|tb)1[02-9ac-hj-np-z]{11,71}(?![0-9a-z])")
 # Like an IPv4 address, a name may end a sentence; only a dot with more name after it ("x.eth.limo") is a longer host.
-# Underscores around it (Markdown emphasis) are not part of it; one that joins it to a word ("my_name.eth") is.
-_ENS = re.compile(r"(?i)(?<![^\W_])(?<![.-])(?<![^\W_]_)[a-z0-9-]{3,}\.eth(?!-|_*[^\W_])(?!\.[^\W_])")
+_ENS = re.compile(rf"(?i){_START}(?<![.-])[a-z0-9-]{{3,}}\.eth{_END}(?!-)(?!\.[^\W_])")
 # A clock time followed by a non-zero numeric offset: "17:58:06 -0500", "10:00+05:30",
 # "2026-11-15T09:00:00-05:00", git's default "17:58:06 2026 -0500", or "UTC+5" / "GMT-5".
 # +00:00 and Z are fine.
 _TZ_AFTER_TIME = re.compile(r"\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s\d{4})?\s?([+-])(\d{2}):?(\d{2})(?!\d)")
-_TZ_NAMED = re.compile(r"\b(?:UTC|GMT)\s?[+-]\s?(\d{1,2})(?::?(\d{2}))?\b")
+_TZ_NAMED = re.compile(rf"{_START}(?:UTC|GMT)\s?[+-]\s?(\d{{1,2}})(?::?(\d{{2}}))?{_END}")
 # Deny-list comments: a whole line starting with '#', or whitespace then '#' after a term.
 _INLINE_COMMENT = re.compile(r"\s#")
 _HASHTAG_LINE = re.compile(r"#\w+")

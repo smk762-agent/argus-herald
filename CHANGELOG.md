@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Drafting with a remote model scrubs the instructions as well as the facts: an audience's `description` and
   `tone` from the config no longer reach it with private text in them.
 - The privacy gate catches an ENS name that ends a sentence or sits in Markdown emphasis (`_name.eth_`); the
-  full stop or underscore used to hide it.
+  full stop or underscore used to hide it. A LAN hostname, home path, local IPv6 address or `UTC+5` in `_…_`
+  is caught too.
 - A websocket from a foreign Host is closed with code 1008 instead of being sent an HTTP response.
 
 ### Changed
