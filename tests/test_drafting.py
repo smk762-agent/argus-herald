@@ -413,3 +413,23 @@ def test_gpu_tenant_manifest_matches_the_lease():
     assert (kind.kind, kind.vram_mb, kind.model_mb) == (drafting.GPU_KIND, drafting.GPU_VRAM_MB, drafting.GPU_MODEL_MB)
     assert (kind.priority, kind.preemptible) == (drafting.GPU_PRIORITY, False)
     assert kind.target.startswith("ollama:")
+
+
+def test_no_model_call_when_the_link_and_hashtags_leave_no_room():
+    """X's 280 characters, less the link and two long hashtags, leave 9: asking a model for 80 would
+    only fail the length rule twice. budget() never claims more than the platform leaves."""
+    from argus_herald.drafting import budget
+
+    publisher = x(Audience(hashtags=("a" * 120, "b" * 120)))
+    assert budget(publisher, "https://e.org") == 9
+    chat = Chat(GOOD)
+    with pytest.raises(DraftingError, match="leave 9 characters"):
+        draft(
+            OpenAICompatible(chat, "http://localhost/v1", "m"),
+            publisher,
+            Request("headline", "facts"),
+            "https://e.org",
+            None,
+        )
+    assert chat.prompts == []
+    assert budget(x(), "https://e.org") == 255

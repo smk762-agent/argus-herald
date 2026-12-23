@@ -270,8 +270,10 @@ class Store:
         self.conn.close()
 
     @contextmanager
-    def transaction(self) -> Iterator[None]:
-        self.conn.execute("BEGIN")
+    def transaction(self, *, immediate: bool = False) -> Iterator[None]:
+        """One transaction. immediate=True takes the write lock first, so what it reads can't be
+        changed by another connection before it writes (read, then decide, then write)."""
+        self.conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
         try:
             yield
             self.conn.commit()

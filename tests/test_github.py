@@ -273,3 +273,29 @@ def test_github_prefix_of_only_spaces_is_no_prefix(tmp_path):
 def test_html_to_text_keeps_a_tail_the_parser_holds_back():
     assert html_to_text("<p>Notes from R&D") == "Notes from R&D"
     assert html_to_text("<p>Now with AT&T</p> and R&D").endswith("and R&D")
+
+
+def test_one_github_release_that_cannot_be_drafted_does_not_stop_the_poll(tmp_path, monkeypatch):
+    """A release whose draft breaks a platform rule (LengthError is a ValueError) is reported and
+    tried again next poll; the release after it is drafted and the rest of poll() still runs."""
+    from argus_herald import mint as mint_module
+
+    class Picky(TwitterPublisher):
+        def render(self, release):
+            if release.version == "0.4.0":
+                raise ValueError("too long for X")
+            return super().render(release)
+
+    cfg = load_config_text(tmp_path, "github: {owner: smk762, repos: [argus-cull]}\n")
+    store = Store(cfg.store_path)
+    pubs = [Picky().configure(cfg.destinations["twitter"])]
+    http = GH(feed=FEED.replace(b"v0.4.0", b"v0.3.0"))
+    poll(cfg, store, http, pubs)  # baseline
+    mint = []
+    monkeypatch.setattr(mint_module, "poll_mint", lambda *a, **k: mint.append(1) or [])
+    http.feed = FEED.replace(b"v0.1.0", b"v0.5.0")
+    events = poll(cfg, store, http, pubs)
+    assert sorted((e.kind, e.version) for e in events) == [("draft", "0.5.0"), ("error", "0.4.0")]
+    assert mint == [1]
+    assert not store.seen("argus-cull", "0.4.0", "github") and store.seen("argus-cull", "0.5.0", "github")
+    store.close()

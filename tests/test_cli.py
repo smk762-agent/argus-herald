@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from argus_herald.cli import main, parse_edit
 
 
@@ -367,5 +369,48 @@ def test_an_engagement_run_with_errors_is_retried_sooner_than_the_hour(tmp_path,
         monkeypatch.setattr(metrics, "collect_engagement", lambda *a: ran.append(1) or metrics.Report())
         cli._engagement_hourly(config, store, None)
         assert ran == [1]  # ten minutes after the failed run, not an hour
+    finally:
+        store.close()
+
+
+def test_engagement_recovers_from_a_bad_throttle_value_and_spaces_a_run_that_raises(tmp_path, monkeypatch):
+    """A corrupt or future "last run" doesn't block the hourly engagement run; a run that raises is
+    recorded as failed, so it is retried ten minutes later, not on every watcher pass."""
+    from argus_herald import cli, metrics
+    from argus_herald.config import load_config
+    from argus_herald.store import Store
+
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"pypi": {"projects": ["demo"]}, "store": {"path": str(tmp_path / "s.sqlite")}}), encoding="utf-8"
+    )
+    config = load_config(path)
+    store = Store(tmp_path / "s.sqlite")
+    clock = [1_000_000.0]
+    monkeypatch.setattr(cli.time, "time", lambda: clock[0])
+    ran = []
+    monkeypatch.setattr(metrics, "collect_engagement", lambda *a: ran.append(1) or metrics.Report())
+    try:
+        for bad in ("not a time", str(clock[0] + 86_400)):  # corrupt; a day ahead (the clock was set back)
+            store.set_meta(cli.ENGAGEMENT_KEY, bad)
+            cli._engagement_hourly(config, store, None)
+            assert float(store.get_meta(cli.ENGAGEMENT_KEY)) == clock[0]
+        assert ran == [1, 1]
+
+        def broken(*a):
+            ran.append(1)
+            raise ValueError("a bad row")
+
+        monkeypatch.setattr(metrics, "collect_engagement", broken)
+        clock[0] += cli.ENGAGEMENT_EVERY
+        with pytest.raises(ValueError):
+            cli._engagement_hourly(config, store, None)
+        clock[0] += 30  # the watcher's next pass
+        cli._engagement_hourly(config, store, None)
+        assert len(ran) == 3  # not retried 30 s later
+        clock[0] += cli.ENGAGEMENT_RETRY
+        with pytest.raises(ValueError):
+            cli._engagement_hourly(config, store, None)
+        assert len(ran) == 4  # retried at the failure spacing
     finally:
         store.close()

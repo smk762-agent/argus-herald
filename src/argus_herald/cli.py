@@ -538,15 +538,25 @@ def cmd_collect(config: Config, store: Store, http, since: str | None) -> int:
     return 1 if report.errors else 0
 
 
+def _due(store: Store, key: str, every: float, now: float) -> bool:
+    """Whether a throttled stage should run: its last run (a time.time() reading in meta) is at least
+    *every* seconds ago. A value that doesn't parse, or lies in the future (the clock was set back),
+    counts as never run, so the stage recovers rather than waiting on it forever."""
+    try:
+        last = float(store.get_meta(key) or "")
+    except ValueError:
+        return True
+    return not (0 <= now - last < every)
+
+
 COLLECT_KEY = "collected_at"
 COLLECT_EVERY = 24 * 3600
 
 
 def _collect_daily(config: Config, store: Store, http: HttpClient) -> None:
     """From the watcher. GitHub keeps traffic for 14 days, so a daily run loses nothing."""
-    last = store.get_meta(COLLECT_KEY)
     now = time.time()
-    if last and now - float(last) < COLLECT_EVERY:
+    if not _due(store, COLLECT_KEY, COLLECT_EVERY, now):
         return
     from argus_herald.metrics import Metrics, collect, metrics_path
 
@@ -567,19 +577,22 @@ ENGAGEMENT_RETRY = 600  # after a run with errors: a missed +1h sample shouldn't
 
 def _engagement_hourly(config: Config, store: Store, http: HttpClient) -> None:
     """From the watcher: posts are sampled at +1h, +24h, +72h and +7d, so this runs hourly."""
-    last = store.get_meta(ENGAGEMENT_KEY)
     now = time.time()
-    if last and now - float(last) < ENGAGEMENT_EVERY:
+    if not _due(store, ENGAGEMENT_KEY, ENGAGEMENT_EVERY, now):
         return
     from argus_herald.metrics import Metrics, collect_engagement, metrics_path
 
+    # The throttle reads "last run"; a failed run is recorded as earlier so the next try comes sooner.
+    failed = str(now - ENGAGEMENT_EVERY + ENGAGEMENT_RETRY)
     metrics = Metrics(metrics_path(config))
     try:
         report = collect_engagement(store, metrics, http, os.environ)
+    except Exception:
+        store.set_meta(ENGAGEMENT_KEY, failed)  # a run that raised failed too: retried at the same spacing
+        raise
     finally:
         metrics.close()
-    # The throttle reads "last run"; a failed run is recorded as earlier so the next try comes sooner.
-    store.set_meta(ENGAGEMENT_KEY, str(now - ENGAGEMENT_EVERY + ENGAGEMENT_RETRY if report.errors else now))
+    store.set_meta(ENGAGEMENT_KEY, failed if report.errors else str(now))
     for line in report.errors:
         log.warning("engagement: %s", line)
 
@@ -592,9 +605,8 @@ def _discover_daily(config: Config, store: Store, http: HttpClient) -> None:
     """From the watcher: check for drift once a day and raise a desktop notice when found."""
     if not (config.discover_owner or config.users):
         return
-    last = store.get_meta(DISCOVER_KEY)
     now = time.time()
-    if last and now - float(last) < DISCOVER_EVERY:
+    if not _due(store, DISCOVER_KEY, DISCOVER_EVERY, now):
         return
     from argus_herald.discover import check_projects
 
@@ -733,7 +745,7 @@ def _publish_due(config: Config, store: Store, http: HttpClient) -> None:
             "Time to post",
             "\n".join(f"{d.platform}: {d.label}" for d in handed[:6]) + "\nOpen the review page to post it.",
         )
-    problems = [r for r in results if r.kind in ("missed", "failed")]
+    problems = [r for r in results if r.kind in ("missed", "failed") and not r.repeat]
     if problems:
         _notify_text(
             "Scheduled post needs you",
@@ -941,7 +953,8 @@ def cmd_edit(store: Store, publishers: Mapping[str, Publisher], draft_id: int) -
     try:
         path.write_text(original, encoding="utf-8")
         try:
-            completed = subprocess.run([*command, str(path)], check=False)
+            # A person is editing: the wait lasts as long as they take.
+            completed = subprocess.run([*command, str(path)], check=False)  # nosemgrep: subprocess-timeout
         except OSError as exc:
             raise ReviewError(f"Can't run the editor {editor!r}: {exc}. The draft was not changed.") from exc
         if completed.returncode != 0:

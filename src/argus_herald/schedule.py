@@ -98,6 +98,7 @@ class DueResult:
     kind: str  # published | handed_off | missed | failed
     draft: Draft
     detail: str
+    repeat: bool = False  # the same failure as last time: already reported, so no new alert
 
 
 def publish_due(
@@ -123,10 +124,10 @@ def publish_due(
             continue
         publisher = publishers.get(draft.platform)
         if publisher is None:
-            results.append(DueResult("failed", draft, f"no publisher for {draft.platform}"))
+            results.append(_still_due(store, draft, f"no publisher for {draft.platform}"))
             continue
         if gate is None:
-            results.append(DueResult("failed", draft, "privacy gate unavailable; nothing is published without it"))
+            results.append(_still_due(store, draft, "privacy gate unavailable; nothing is published without it"))
             continue
         try:
             result = publish_draft(store, publisher, draft, env, http, gate=gate)
@@ -139,6 +140,16 @@ def publish_due(
             continue
         results.append(DueResult("handed_off" if result.handed_off else "published", draft, result.detail))
     return results
+
+
+def _still_due(store: Store, draft: Draft, detail: str) -> DueResult:
+    """A due draft that can't be sent yet. It stays scheduled and is tried again on each pass until its
+    grace period ends, but the reason is kept on the draft, so the same one is reported only once."""
+    note = f"Scheduled post not sent: {detail}"
+    if draft.note == note:
+        return DueResult("failed", draft, detail, repeat=True)
+    store.set_note(draft.id, note)
+    return DueResult("failed", draft, detail)
 
 
 def next_due_in(store: Store, now: datetime) -> float | None:

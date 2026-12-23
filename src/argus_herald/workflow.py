@@ -310,38 +310,46 @@ def poll_github(
         for rel in releases:
             if store.seen(repo, rel.version, "github"):
                 continue
-            if config.digest is not None:
-                added = store.add_release(
-                    source="github",
-                    project=repo,
-                    version=rel.version,
-                    released_at=rel.published_at,
-                    summary=rel.name,
-                    notes=rel.notes,
-                    url=rel.url,
-                )
-                detail = "kept for the next digest" if added else "notes added to the PyPI release"
-                events.append(PollEvent("collect", f"{repo} (github)", rel.version, detail=detail))
-            elif rel.prerelease:
-                events.append(PollEvent("skip", f"{repo} (github)", rel.version, detail="prerelease"))
-            else:
-                release = Release(
-                    project=repo,
-                    version=rel.version,
-                    summary=rel.name,
-                    url=rel.url,
-                    author=None,
-                    project_urls={},
-                    yanked=False,
-                    notes=rel.notes,
-                )
-                ids = _drafts_for(store, publishers, release)
-                detail = ", ".join(f"#{i}" for i in ids) or "drafts already existed"
-                events.append(
-                    PollEvent("draft" if ids else "skip", f"{repo} (github)", rel.version, detail=detail, draft_ids=ids)
-                )
+            try:
+                events.append(_github_release(config, store, publishers, repo, rel))
+            except (HttpError, OSError, ValueError) as exc:
+                # As in the PyPI loop: this release is reported and tried again on the next poll, and
+                # the releases, repos, feeds and digests after it are still handled.
+                events.append(PollEvent("error", f"{repo} (github)", rel.version, detail=str(exc)))
+                continue
             store.mark_seen(repo, rel.version, "github")
     return events
+
+
+def _github_release(config: Config, store: Store, publishers: list[Publisher], repo: str, rel) -> PollEvent:
+    """Collect (digest mode) or draft one GitHub release; the caller marks it seen."""
+    if config.digest is not None:
+        added = store.add_release(
+            source="github",
+            project=repo,
+            version=rel.version,
+            released_at=rel.published_at,
+            summary=rel.name,
+            notes=rel.notes,
+            url=rel.url,
+        )
+        detail = "kept for the next digest" if added else "notes added to the PyPI release"
+        return PollEvent("collect", f"{repo} (github)", rel.version, detail=detail)
+    if rel.prerelease:
+        return PollEvent("skip", f"{repo} (github)", rel.version, detail="prerelease")
+    release = Release(
+        project=repo,
+        version=rel.version,
+        summary=rel.name,
+        url=rel.url,
+        author=None,
+        project_urls={},
+        yanked=False,
+        notes=rel.notes,
+    )
+    ids = _drafts_for(store, publishers, release)
+    detail = ", ".join(f"#{i}" for i in ids) or "drafts already existed"
+    return PollEvent("draft" if ids else "skip", f"{repo} (github)", rel.version, detail=detail, draft_ids=ids)
 
 
 def _drafts_for(store: Store, publishers: list[Publisher], release: Release) -> list[int]:
@@ -514,7 +522,11 @@ def poll_feeds(
                     PollEvent("error", feed.name, item.title, detail="no enabled destination for this source")
                 )
                 continue
-            ids = compose(store, targets, post, post_key=f"{feed.name}:{item.id}")
+            try:
+                ids = compose(store, targets, post, post_key=f"{feed.name}:{item.id}")
+            except (HttpError, OSError, ValueError) as exc:  # this item alone; tried again next poll
+                events.append(PollEvent("error", feed.name, item.title, detail=str(exc)))
+                continue
             store.mark_feed_seen(feed.name, item.id)
             labels = ", ".join(f"#{i}" for i in ids) or "drafts already existed"
             events.append(PollEvent("draft", feed.name, item.title, detail=labels, draft_ids=ids))
@@ -711,9 +723,13 @@ def approve(
     if schedule and publisher.schedule is not None:
         from argus_herald.schedule import choose, iso
 
-        when = choose(store, updated, publisher.schedule, datetime.now(UTC), schedules or {})
+        # Choosing and taking the slot is one write-locked step: two approvals at once (the UI and
+        # the CLI) would otherwise both see the same slot free and both take it.
+        with store.transaction(immediate=True):
+            when = choose(store, updated, publisher.schedule, datetime.now(UTC), schedules or {})
+            if when is not None:
+                store.set_publish_at(draft_id, iso(when))
         if when is not None:
-            store.set_publish_at(draft_id, iso(when))
             updated = store.get(draft_id) or updated
     return updated
 
