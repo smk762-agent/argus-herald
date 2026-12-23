@@ -19,6 +19,7 @@ from argus_herald.drafting import (
     problems,
 )
 from argus_herald.platforms import PatreonPublisher, TwitterPublisher
+from argus_herald.privacy import Gate
 from argus_herald.store import Store
 
 OPENING = "Argus digest, 16–29 Nov 2026: 2 releases across 2 packages."
@@ -123,6 +124,27 @@ def test_a_remote_backend_gets_no_private_text_in_any_part_of_a_call(tmp_path, g
     with pytest.raises(DraftingError, match="opening line has private text"):
         draft(Remote("m"), x(), Request("digest", "facts", f"News from {DENY_TERM}."), "", gate)
     assert calls == []
+
+
+def test_text_added_around_a_private_value_does_not_hide_it_from_the_gate():
+    """An ENS name before the prompt's own full stop, and a pattern anchored to the end of the facts on the retry."""
+    calls = []
+
+    class Remote(Backend):
+        name, remote = "remote", True
+
+        def generate(self, system, prompt):
+            calls.append((system, prompt))
+            return "see https://x.org"  # breaks a rule, so the retry is sent too
+
+    gate = Gate(patterns={"ticket": r"ticket-\d+$"})
+    audience = Audience(description="fans of example-name.eth", tone="as in ticket-12")
+    with pytest.raises(DraftingError, match="twice"):
+        draft(Remote("m"), x(audience), Request("headline", "Fixes ticket-34"), "", gate)
+    assert len(calls) == 2
+    for system, prompt in calls:
+        assert "fans of [address]." in system and "as in [redacted]." in system
+        assert prompt.startswith("Fixes [redacted]")
 
 
 def test_backend_config_and_urls(tmp_path):

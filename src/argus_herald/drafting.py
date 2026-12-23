@@ -25,7 +25,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
@@ -257,16 +257,18 @@ def budget(publisher: Publisher, link: str) -> int:
     return max(0, min(room, 600))
 
 
-def system_prompt(publisher: Publisher, request: Request, chars: int) -> str:
+def system_prompt(publisher: Publisher, request: Request, chars: int, scrub: Callable[[str], str] = str) -> str:
+    """The instructions. *scrub* runs on the config's text by itself: the full stop added after it here
+    would hide a value that a gate rule only matches at the end of the text (an ENS name)."""
     audience: Audience | None = publisher.audience
     lines = [
         f"You write short posts for {publisher.label} announcing releases of open-source software.",
         "Write only the post text, in plain language. Be specific; no hype words.",
     ]
     if audience and audience.description:
-        lines.append(f"The people reading it: {audience.description}.")
+        lines.append(f"The people reading it: {scrub(audience.description)}.")
     if audience and audience.tone:
-        lines.append(f"Tone: {audience.tone}.")
+        lines.append(f"Tone: {scrub(audience.tone)}.")
     lines += [
         "Do not include any links, URLs or hashtags; they are added separately.",
         "Do not use emoji." if not (audience and audience.emoji) else "Emoji are fine, sparingly.",
@@ -368,30 +370,31 @@ def repair(text: str, publisher: Publisher, link: str, request: Request) -> tupl
 
 def draft(backend: Backend, publisher: Publisher, request: Request, link: str, gate: Gate | None) -> str:
     """Generate the post text, checked against the rules. Raises DraftingError to fall back."""
+    scrub: Callable[[str], str] = str  # a local model gets the text as it is
     if backend.remote:
         if gate is None:
             raise DraftingError("privacy gate unavailable; nothing is sent to a remote model without it")
-        if gate.scrub(request.opening) != request.opening:  # the post must start with it, so no draft could pass
+        scrub = gate.scrub
+        if scrub(request.opening) != request.opening:  # the post must start with it, so no draft could pass
             raise DraftingError("the opening line has private text; it is not sent to a remote model")
 
     def ask(system: str, prompt: str) -> str:
-        """The one way to the model. The system prompt carries config text (the audience), so it is scrubbed too."""
-        if backend.remote:
-            system, prompt = gate.scrub(system), gate.scrub(prompt)
-        return clean(backend.generate(system, prompt))
+        """The one way to the model. Private values are scrubbed before they are joined to other text, which
+        could hide them from a rule anchored to the end; this pass covers the whole of what is sent."""
+        return clean(backend.generate(scrub(system), scrub(prompt)))
 
     chars = budget(publisher, link)
     if chars < MIN_BUDGET:
         raise DraftingError(f"the link and hashtags leave {chars} characters on {publisher.label}; too few to draft")
-    system = system_prompt(publisher, request, chars)
-    text = ask(system, request.facts)
+    system, facts = system_prompt(publisher, request, chars, scrub), scrub(request.facts)
+    text = ask(system, facts)
     broken = problems(text, publisher, link, request)
     if broken:
         text, _done = repair(text, publisher, link, request)
         broken = problems(text, publisher, link, request)
     if broken:
         retry = (
-            request.facts
+            facts
             + "\n\nYour last draft broke these rules: "
             + "; ".join(broken)
             + ". Write it again, following every rule."
