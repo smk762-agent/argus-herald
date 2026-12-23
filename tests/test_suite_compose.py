@@ -30,12 +30,17 @@ def test_both_compose_files_mount_the_suite_directory_and_join_its_group() -> No
     assert SUITE_MOUNT in _services(ROOT / "compose.yaml")["watcher"]["volumes"]
 
 
+# Calls that look an attribute up by its name, under these names or as a module's attribute (operator.attrgetter).
+_LOOKUPS = {"getattr", "hasattr", "getattr_static", "attrgetter", "methodcaller"}
+
+
 def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
     """Lines that reach the settings module's apply() in any of the usual spellings.
 
-    Any `.apply` attribute, any name `apply` imported from a settings module, any getattr(..., "apply"), and any
-    string naming settings.apply (attrgetter, resolve_name, exec) count: herald has no other apply to call, so there
-    is nothing to tell apart.
+    These count: any `.apply` attribute; `apply` or `*` imported from a settings module; "apply" passed to one of
+    _LOOKUPS; and any string containing "settings.apply" or "settings:apply" (a dotted attrgetter, resolve_name,
+    exec). Herald has no other apply to call, so there is nothing to tell apart. A name built at run time, or a lookup
+    in vars() or __dict__, is not seen.
     """
     lines = []
     for node in ast.walk(ast.parse(source, filename=filename)):
@@ -48,9 +53,8 @@ def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
             lines.extend(node.lineno for alias in node.names if alias.name in ("apply", "*"))
         elif (
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in ("getattr", "hasattr")
-            and any(isinstance(arg, ast.Constant) and arg.value == "apply" for arg in node.args[1:])
+            and (node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")) in _LOOKUPS
+            and any(isinstance(arg, ast.Constant) and arg.value == "apply" for arg in node.args)
         ):
             lines.append(node.lineno)
     return lines
@@ -67,6 +71,9 @@ def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
         "import argus_cortex.settings as suite\nsuite.apply()",
         "from argus_cortex import settings\ngetattr(settings, 'apply')()",
         "import argus_cortex, operator\noperator.attrgetter('settings.apply')(argus_cortex)()",
+        "import operator\nfrom argus_cortex import settings\noperator.attrgetter('apply')(settings)()",
+        "from operator import methodcaller\nfrom argus_cortex import settings\nmethodcaller('apply')(settings)",
+        "import inspect\nfrom argus_cortex import settings\ninspect.getattr_static(settings, 'apply')()",
         "import pkgutil\npkgutil.resolve_name('argus_cortex.settings:apply')()",
     ],
 )

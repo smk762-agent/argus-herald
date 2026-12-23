@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A scheduled draft that can't be sent (no publisher, or no privacy gate) raises one "Scheduled post needs
   you" alert per reason, not one every 30 seconds until its grace period ends. The reason is the draft's
   note, and it is still tried again within the grace period.
+- Editing a logged post whose kind is no longer offered keeps that kind instead of changing it to the first one.
 - Two approvals at once (the UI and the CLI) no longer take the same schedule slot.
 - One GitHub release or feed item that can't be drafted is reported and tried again on the next poll; the
   rest of the poll (other repos, feeds, mint, digests) still runs.

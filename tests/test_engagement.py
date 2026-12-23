@@ -622,9 +622,16 @@ def test_a_public_name_that_resolves_to_a_local_address_is_not_fetched(monkeypat
 
     url = "https://127.0.0.1.nip.io/@a/1"
     assert mastodon_ref(url) is not None  # the name alone looks public
-    monkeypatch.setattr(engagement, "RESOLVE", lambda host, port: ["93.184.215.14", address], raising=False)
+    asked = []
+
+    def resolve(host, port):
+        asked.append(host)
+        return ["93.184.215.14", address]
+
+    monkeypatch.setattr(engagement, "RESOLVE", resolve)
     http = Fake()
     rows, problems = mastodon_samples(http, [Post("mastodon", url, T0)], T0)
+    assert asked == ["127.0.0.1.nip.io"]  # refused for the address given here, not by a real lookup
     assert rows == [] and http.calls == []
     assert problems and "not a public host" in problems[0]
 
