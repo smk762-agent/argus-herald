@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -11,7 +13,7 @@ SUITE_MOUNT = "/etc/argus:/etc/argus:ro"
 
 
 def _services(path: Path) -> dict:
-    return yaml.safe_load(path.read_text())["services"]
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
 
 
 def test_both_compose_files_mount_the_suite_directory_and_join_its_group() -> None:
@@ -28,8 +30,65 @@ def test_both_compose_files_mount_the_suite_directory_and_join_its_group() -> No
     assert SUITE_MOUNT in _services(ROOT / "compose.yaml")["watcher"]["volumes"]
 
 
+def _apply_calls(source: str | bytes, filename: str = "<unknown>") -> list[int]:
+    """Lines that reach the settings module's apply() in any of the usual spellings.
+
+    Any `.apply` attribute, any name `apply` imported from a settings module, any getattr(..., "apply"), and any
+    string naming settings.apply (attrgetter, resolve_name, exec) count: herald has no other apply to call, so there
+    is nothing to tell apart.
+    """
+    lines = []
+    for node in ast.walk(ast.parse(source, filename=filename)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "settings.apply" in node.value or "settings:apply" in node.value:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == "apply":
+            lines.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and "settings" in (node.module or ""):
+            lines.extend(node.lineno for alias in node.names if alias.name in ("apply", "*"))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in ("getattr", "hasattr")
+            and any(isinstance(arg, ast.Constant) and arg.value == "apply" for arg in node.args[1:])
+        ):
+            lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from argus_cortex import settings\nsettings.apply()",
+        "from argus_cortex.settings import apply\napply()",
+        "from argus_cortex.settings import apply as load\nload()",
+        "from argus_cortex.settings import *\napply()",
+        "from argus_cortex import settings\ns = settings\ns.apply()",
+        "import argus_cortex.settings as suite\nsuite.apply()",
+        "from argus_cortex import settings\ngetattr(settings, 'apply')()",
+        "import argus_cortex, operator\noperator.attrgetter('settings.apply')(argus_cortex)()",
+        "import pkgutil\npkgutil.resolve_name('argus_cortex.settings:apply')()",
+    ],
+)
+def test_the_guard_sees_the_usual_spellings_of_apply(source: str) -> None:
+    assert _apply_calls(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from argus_cortex.peers import peer_url\npeer_url('mint')",
+        "from argus_cortex.settings import Setting\nSetting",
+        "x = 'apply'",
+    ],
+)
+def test_the_guard_leaves_other_settings_use_alone(source: str) -> None:
+    assert _apply_calls(source) == []
+
+
 def test_herald_does_not_copy_the_suite_file_into_the_environment() -> None:
     """The one shared value, mint's address, is read by peer_url. apply() would hand every suite value to publishers."""
     sources = list((ROOT / "src" / "argus_herald").rglob("*.py"))
     assert sources
-    assert all("settings.apply" not in path.read_text() for path in sources)
+    found = {str(path.relative_to(ROOT)): _apply_calls(path.read_bytes(), str(path)) for path in sources}
+    assert {name: lines for name, lines in found.items() if lines} == {}
