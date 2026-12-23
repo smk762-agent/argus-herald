@@ -23,9 +23,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote, urlparse
 
+from argus_cortex import net
 from argus_cortex.net import UrlRefused, check_url
 
-from argus_herald.http import _LAN_SUFFIXES, Http, HttpError, send_json
+from argus_herald.http import _LAN_SUFFIXES, USER_AGENT, Http, HttpClient, HttpError, send_json
 
 CHECKPOINTS = (timedelta(hours=1), timedelta(hours=24), timedelta(hours=72), timedelta(days=7))
 BSKY = "https://public.api.bsky.app/xrpc"
@@ -199,7 +200,21 @@ def _public_host(host: str) -> bool:
 
 
 _LOOPBACK_SUFFIXES = (".localhost", ".localdomain")
-RESOLVE = None  # how check_url resolves a host (None: the system resolver); tests set their own
+RESOLVE = None  # how _get_public resolves a host (None: the system resolver); tests set their own
+
+
+def _get_public(http: Http, url: str) -> dict:
+    """GET JSON from a host named by a logged post. A public name can resolve to 127.0.0.1 (127.0.0.1.nip.io)
+    or a private address, so every address must be global (UrlRefused if not), and the connection goes to the
+    address that was checked: a second lookup could be answered differently (DNS rebinding)."""
+    if not isinstance(http, HttpClient):  # a stand-in with no connection to pin: the addresses are still checked
+        check_url(url, resolve=RESOLVE)
+        return _get(http, url)
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    reply = net.fetch(url, headers=headers, timeout=http.timeout, max_redirects=0, resolve=RESOLVE)
+    if reply.status != 200:
+        raise HttpError("GET", url, reply.status)
+    return json.loads(reply.body.decode("utf-8"))
 
 
 def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list[dict], list[str]]:
@@ -212,14 +227,10 @@ def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list
         base, status_id = ref
         url = f"{base}/api/v1/statuses/{status_id}"
         try:
-            # The name passed _public_host, but a public name can resolve to 127.0.0.1 (127.0.0.1.nip.io)
-            # or a private address: every address it resolves to must be global.
-            check_url(url, resolve=RESOLVE)
-        except UrlRefused as exc:
-            problems.append(f"mastodon: not sampled, {post.url} is not a public host: {exc}")
+            item = _get_public(http, url)
+        except UrlRefused as exc:  # not a public address, but also a failed lookup or connection: *exc* says which
+            problems.append(f"mastodon: not sampled, {post.url}: {exc}")
             continue
-        try:
-            item = _get(http, url)
         except (HttpError, OSError, ValueError) as exc:
             # One status that can't be read (rate limited, private, a server error) costs that sample
             # alone: the rest are still taken, and this one is due again on the next run.
