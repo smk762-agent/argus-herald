@@ -369,7 +369,14 @@ def test_lease_node_refusal_and_timeout():
     chat = Seen(GOOD)
     OpenAICompatible(chat, "http://localhost/v1", "m", gpu=Coordinator("https://gpu2.lan")).generate("s", "p")
     assert chat.urls == ["https://gpu2.lan/v1/chat/completions"]
-    for node in ("http://example.com:11434", "https://example.com", "http://169.254.169.254", "ftp://localhost"):
+    for node in (
+        "http://example.com:11434",
+        "https://example.com",
+        "http://169.254.169.254",
+        "http://[::ffff:169.254.169.254]",
+        "http://[fe80::1]",
+        "ftp://localhost",
+    ):
         chat = Seen(GOOD)
         gpu = Coordinator(node)
         with pytest.raises(DraftingError, match="isn't on this machine or the LAN"):

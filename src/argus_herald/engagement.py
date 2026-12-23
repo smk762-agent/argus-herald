@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote, urlparse
 
+from argus_cortex.net import UrlRefused, check_url
+
 from argus_herald.http import _LAN_SUFFIXES, Http, HttpError, send_json
 
 CHECKPOINTS = (timedelta(hours=1), timedelta(hours=24), timedelta(hours=72), timedelta(days=7))
@@ -196,6 +198,7 @@ def _public_host(host: str) -> bool:
 
 
 _LOOPBACK_SUFFIXES = (".localhost", ".localdomain")
+RESOLVE = None  # how check_url resolves a host (None: the system resolver); tests set their own
 
 
 def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list[dict], list[str]]:
@@ -206,8 +209,16 @@ def mastodon_samples(http: Http, posts: list[Post], now: datetime) -> tuple[list
             problems.append(f"mastodon: can't read a status id from {post.url}")
             continue
         base, status_id = ref
+        url = f"{base}/api/v1/statuses/{status_id}"
         try:
-            item = _get(http, f"{base}/api/v1/statuses/{status_id}")
+            # The name passed _public_host, but a public name can resolve to 127.0.0.1 (127.0.0.1.nip.io)
+            # or a private address: every address it resolves to must be global.
+            check_url(url, resolve=RESOLVE)
+        except UrlRefused as exc:
+            problems.append(f"mastodon: not sampled, {post.url} is not a public host: {exc}")
+            continue
+        try:
+            item = _get(http, url)
         except (HttpError, OSError, ValueError) as exc:
             # One status that can't be read (rate limited, private, a server error) costs that sample
             # alone: the rest are still taken, and this one is due again on the next run.

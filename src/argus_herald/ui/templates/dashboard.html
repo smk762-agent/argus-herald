@@ -131,7 +131,7 @@
           <td>{{ b.at.strftime("%Y-%m-%d %H:%M") }}</td>
           <td><span class="key key-dot s{{ platform_slot(b.platform) }}"></span>{{ platform_label(b.platform) }}</td>
           <td>{{ b.format }}{% if b.media %} · media{% endif %}{% if b.logged %} · logged{% endif %}{% if b.drafted_by not in ("template", "logged") %} · {{ b.drafted_by.split(":")[0] }}{% endif %}</td>
-          <td class="post">{% if b.link %}<a href="{{ b.link }}" target="_blank" rel="noopener noreferrer">{{ b.subject or b.text[:60] }}</a>{% else %}{{ b.subject or b.text[:60] }}{% endif %}{% if b.overlap %} <span class="quiet">(overlaps)</span>{% endif %}</td>
+          <td class="post">{% if b.link %}<a href="{{ b.link | http_url }}" target="_blank" rel="noopener noreferrer">{{ b.subject or b.text[:60] }}</a>{% else %}{{ b.subject or b.text[:60] }}{% endif %}{% if b.overlap %} <span class="quiet">(overlaps)</span>{% endif %}</td>
           <td class="n">{{ num(b.engagement_24h) }}</td>
           <td class="n">{{ num(b.engagement_7d) }}{% if b.impressions is not none %}<br><span class="quiet">{{ num(b.impressions) }} views</span>{% endif %}</td>
           {% for key, label in delta_metrics %}<td class="n" title="{% if b.baselines.get(key) is not none %}baseline median {{ b.baselines[key] }} per day{% endif %}">{{ delta(b.deltas.get(key)) }}</td>{% endfor %}
@@ -190,7 +190,7 @@
             <span class="quiet">not posted</span>
             {% endfor %}
           </td>
-          <td>{% if c.last_posted %}{% if c.last_url %}<a href="{{ c.last_url }}" target="_blank" rel="noopener noreferrer">{{ c.last_posted.isoformat() }}</a>{% else %}{{ c.last_posted.isoformat() }}{% endif %}{% else %}<span class="quiet">never</span>{% endif %}</td>
+          <td>{% if c.last_posted %}{% if c.last_url %}<a href="{{ c.last_url | http_url }}" target="_blank" rel="noopener noreferrer">{{ c.last_posted.isoformat() }}</a>{% else %}{{ c.last_posted.isoformat() }}{% endif %}{% else %}<span class="quiet">never</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

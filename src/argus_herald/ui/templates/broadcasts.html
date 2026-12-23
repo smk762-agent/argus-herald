@@ -35,7 +35,7 @@
   <header class="release-head">
     <div>
       <h2>{{ row.subject or row.platform }} <span class="kind">{{ row.platform }} · {{ row.kind }}</span></h2>
-      <a class="quiet" href="{{ row.url }}" target="_blank" rel="noopener noreferrer">{{ row.url }}</a>
+      <a class="quiet" href="{{ row.url | http_url }}" target="_blank" rel="noopener noreferrer">{{ row.url }}</a>
       <span class="quiet">{{ row.at[:16] }} UTC</span>
     </div>
     <form method="post" action="/broadcasts/delete/{{ row.id }}">

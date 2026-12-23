@@ -29,13 +29,13 @@
     {% if accounts.profiles %}
     <span class="accounts-label">Tracking</span>
     {% for item in accounts.profiles %}
-    <a href="{{ item.href }}" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
+    <a href="{{ item.href | http_url }}" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
     {% endfor %}
     {% endif %}
     {% if accounts.destinations %}
     <span class="accounts-label">Publishing</span>
     {% for item in accounts.destinations %}
-    <a href="{{ item.href }}" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
+    <a href="{{ item.href | http_url }}" target="_blank" rel="noopener noreferrer">{{ item.label }}</a>
     {% endfor %}
     {% endif %}
   </nav>

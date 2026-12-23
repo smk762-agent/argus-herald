@@ -10,7 +10,7 @@
       <p class="meta">
         <span class="status status-{{ draft.status }}">{{ status_label }}</span>
         {% if draft.kind != "release" %}<span class="kind">{{ draft.kind }}</span>{% endif %}
-        {% if draft.link %}<a href="{{ draft.link }}">{{ "Release page" if draft.kind == "release" else "Link" }}</a>{% endif %}
+        {% if draft.link %}<a href="{{ draft.link | http_url }}">{{ "Release page" if draft.kind == "release" else "Link" }}</a>{% endif %}
         {% if draft.edited %}<span>Edited</span>{% endif %}
         {% if draft.drafted_by != "template" %}<span title="First draft written by a model; review every word">Drafted by {{ draft.drafted_by }}</span>{% endif %}
       </p>
@@ -75,7 +75,7 @@
     <h2>Post on {{ label }}</h2>
     <p>Open the composer with the text filled in, attach any media, post it, then paste the post's URL below.</p>
     <p class="actions">
-      <a class="button primary" href="{{ handoff.url }}" target="_blank" rel="noopener noreferrer">Open in X</a>
+      <a class="button primary" href="{{ handoff.url | http_url }}" target="_blank" rel="noopener noreferrer">Open in X</a>
       <button type="button" class="copy" data-copy="handoff-text">Copy text</button>
     </p>
     <label for="handoff-text">Text</label>
@@ -88,7 +88,7 @@
   <section class="handoff">
     <h2>Paste into {{ label }}</h2>
     {% if handoff.url %}
-    <p>Open <a href="{{ handoff.url }}">{{ handoff.url }}</a>, create the post, then confirm below.</p>
+    <p>Open <a href="{{ handoff.url | http_url }}">{{ handoff.url }}</a>, create the post, then confirm below.</p>
     {% else %}
     <p>No destination URL is configured for {{ label }}. Create the post there, then confirm below.</p>
     {% endif %}
@@ -105,7 +105,7 @@
     <h2>Post the link as a reply</h2>
     <p>Your post is up. Reply to it with the link so the post itself stays clean.</p>
     <p class="actions">
-      <a class="button primary" href="{{ reply_url }}" target="_blank" rel="noopener noreferrer">Open reply in X</a>
+      <a class="button primary" href="{{ reply_url | http_url }}" target="_blank" rel="noopener noreferrer">Open reply in X</a>
       <button type="button" class="copy" data-copy="reply-text">Copy reply</button>
     </p>
     <textarea id="reply-text" readonly rows="2">{{ draft.reply }}</textarea>

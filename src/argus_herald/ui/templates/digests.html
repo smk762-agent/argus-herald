@@ -5,7 +5,7 @@
   {% for r in rows %}
   <li class="{{ 'excluded' if r.excluded }}">
     <div>
-      <a href="{{ r.url }}">{{ r.project }} {{ r.version }}</a>
+      <a href="{{ r.url | http_url }}">{{ r.project }} {{ r.version }}</a>
       <span class="quiet">{{ r.released_at }}</span>
       {% if r.suggested %}<span class="badge" title="Major or minor bump with something added">suggested headline</span>{% endif %}
       {% if r.promoted %}<span class="badge badge-done">promoted</span>{% endif %}

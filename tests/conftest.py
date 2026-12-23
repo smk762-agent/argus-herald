@@ -56,3 +56,11 @@ def gate(private_denylist):
     from argus_herald.privacy import load_gate
 
     return load_gate({})
+
+
+@pytest.fixture(autouse=True)
+def no_dns(monkeypatch):
+    # Tests never resolve a real name: every host a collector checks reads as one public address.
+    from argus_herald import engagement
+
+    monkeypatch.setattr(engagement, "RESOLVE", lambda host, port: ["93.184.215.14"], raising=False)

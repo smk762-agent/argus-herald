@@ -614,6 +614,21 @@ def test_one_mastodon_status_that_fails_costs_only_its_own_sample(tmp_path):
     assert [tuple(r) for r in rows] == [(TOOT, 5)]
 
 
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "169.254.169.254", "::1", "::ffff:192.168.1.2"])
+def test_a_public_name_that_resolves_to_a_local_address_is_not_fetched(monkeypatch, address):
+    """127.0.0.1.nip.io passes the name check; what it resolves to is checked before any request."""
+    from argus_herald import engagement
+    from argus_herald.engagement import Post, mastodon_samples
+
+    url = "https://127.0.0.1.nip.io/@a/1"
+    assert mastodon_ref(url) is not None  # the name alone looks public
+    monkeypatch.setattr(engagement, "RESOLVE", lambda host, port: ["93.184.215.14", address], raising=False)
+    http = Fake()
+    rows, problems = mastodon_samples(http, [Post("mastodon", url, T0)], T0)
+    assert rows == [] and http.calls == []
+    assert problems and "not a public host" in problems[0]
+
+
 @pytest.mark.parametrize(
     "url",
     [
