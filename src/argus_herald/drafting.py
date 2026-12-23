@@ -16,7 +16,8 @@ Backends:
   on herald's stdlib ``LanHttpClient`` rather than cortex's ``RemoteBackend``: that needs httpx,
   and the LAN check would have to sit in front of it anyway.
 - ``anthropic``: Claude, through the official SDK (``pip install 'argus-herald[claude]'``).
-  Input is scrubbed by the privacy gate first; without a gate nothing is sent.
+  Everything sent, instructions included, is scrubbed by the privacy gate first; without a gate
+  nothing is sent.
 """
 
 from __future__ import annotations
@@ -367,28 +368,35 @@ def repair(text: str, publisher: Publisher, link: str, request: Request) -> tupl
 
 def draft(backend: Backend, publisher: Publisher, request: Request, link: str, gate: Gate | None) -> str:
     """Generate the post text, checked against the rules. Raises DraftingError to fall back."""
-    facts = request.facts
     if backend.remote:
         if gate is None:
             raise DraftingError("privacy gate unavailable; nothing is sent to a remote model without it")
-        facts = gate.scrub(facts)
+        if gate.scrub(request.opening) != request.opening:  # the post must start with it, so no draft could pass
+            raise DraftingError("the opening line has private text; it is not sent to a remote model")
+
+    def ask(system: str, prompt: str) -> str:
+        """The one way to the model. The system prompt carries config text (the audience), so it is scrubbed too."""
+        if backend.remote:
+            system, prompt = gate.scrub(system), gate.scrub(prompt)
+        return clean(backend.generate(system, prompt))
+
     chars = budget(publisher, link)
     if chars < MIN_BUDGET:
         raise DraftingError(f"the link and hashtags leave {chars} characters on {publisher.label}; too few to draft")
     system = system_prompt(publisher, request, chars)
-    text = clean(backend.generate(system, facts))
+    text = ask(system, request.facts)
     broken = problems(text, publisher, link, request)
     if broken:
         text, _done = repair(text, publisher, link, request)
         broken = problems(text, publisher, link, request)
     if broken:
         retry = (
-            facts
+            request.facts
             + "\n\nYour last draft broke these rules: "
             + "; ".join(broken)
             + ". Write it again, following every rule."
         )
-        text = clean(backend.generate(system, retry))
+        text = ask(system, retry)
         broken = problems(text, publisher, link, request)
         if broken:
             text, _done = repair(text, publisher, link, request)

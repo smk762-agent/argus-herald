@@ -98,6 +98,33 @@ def test_remote_backend_gets_scrubbed_facts_and_needs_a_gate(gate):
     assert backend.seen is None  # nothing reached the remote backend
 
 
+def test_a_remote_backend_gets_no_private_text_in_any_part_of_a_call(tmp_path, gate):
+    """The audience's description and tone come from the config and go into the system prompt."""
+    calls = []
+
+    class Remote(Backend):
+        name, remote = "remote", True
+
+        def generate(self, system, prompt):
+            calls.append((system, prompt))
+            return "see https://x.org"  # breaks a rule, so the retry is sent too
+
+    settings, store, digest_id = _digest(tmp_path)
+    audience = Audience(description=f"the {DENY_TERM} team", tone="like bob@corp.test")
+    ids, _ = build_digest(store, settings, [x(audience)], digest_id, gate, Remote("m"))
+    assert store.get(ids[0]).drafted_by == "template"
+    store.close()
+    assert len(calls) == 2
+    for system, prompt in calls:
+        assert DENY_TERM not in system + prompt and "bob@corp.test" not in system + prompt
+        assert "the [name] team" in system and "like [email]" in system
+
+    calls.clear()
+    with pytest.raises(DraftingError, match="opening line has private text"):
+        draft(Remote("m"), x(), Request("digest", "facts", f"News from {DENY_TERM}."), "", gate)
+    assert calls == []
+
+
 def test_backend_config_and_urls(tmp_path):
     settings = DraftingSettings(backend="openai_compatible")
     assert configured_backend(settings, {}, Chat())[1].startswith(

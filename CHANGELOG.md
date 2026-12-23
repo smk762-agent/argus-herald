@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public, so a public name that resolves to this machine or the LAN (`127.0.0.1.nip.io`) is not fetched.
 - A GPU lease naming an IPv4-mapped link-local node (`[::ffff:169.254.169.254]`) is refused on every
   supported Python.
+- Drafting with a remote model scrubs the instructions as well as the facts: an audience's `description` and
+  `tone` from the config no longer reach it with private text in them.
 - A websocket from a foreign Host is closed with code 1008 instead of being sent an HTTP response.
 
 ### Changed
