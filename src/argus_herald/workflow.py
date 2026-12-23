@@ -312,7 +312,7 @@ def poll_github(
                 continue
             try:
                 events.append(_github_release(config, store, publishers, repo, rel))
-            except (HttpError, OSError, ValueError) as exc:
+            except (HttpError, OSError, ValueError, ReviewError) as exc:
                 # As in the PyPI loop: this release is reported and tried again on the next poll, and
                 # the releases, repos, feeds and digests after it are still handled.
                 events.append(PollEvent("error", f"{repo} (github)", rel.version, detail=str(exc)))
@@ -524,7 +524,7 @@ def poll_feeds(
                 continue
             try:
                 ids = compose(store, targets, post, post_key=f"{feed.name}:{item.id}")
-            except (HttpError, OSError, ValueError) as exc:  # this item alone; tried again next poll
+            except (HttpError, OSError, ValueError, ReviewError) as exc:  # this item alone; tried again next poll
                 events.append(PollEvent("error", feed.name, item.title, detail=str(exc)))
                 continue
             store.mark_feed_seen(feed.name, item.id)
