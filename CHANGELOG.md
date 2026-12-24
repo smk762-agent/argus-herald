@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - Requires argus-cortex 0.23 (`>=0.23.0,<0.24`, also for the `gpu` extra); CI runs argus-ci v1.4.0. The digest page
   write and mint's image digest use cortex's `fs.write_atomic` and `hashing.sha256_file` instead of local copies.
 
