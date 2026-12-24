@@ -25,6 +25,10 @@ jobs:
     # Bombadil explores the review UI (seeded store, fake publishers) in light, dark and
     # token-locked modes. Results are uploaded when a property fails.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # each mode reports its own violations
+      matrix:
+        mode: [light, dark, locked]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -39,10 +43,12 @@ jobs:
       - run: npm ci
         working-directory: tests/bombadil
       - name: Run Bombadil
+        env:
+          MODES: ${{ matrix.mode }}
         run: CHROME="$(command -v google-chrome || command -v chromium)" TIME_LIMIT=2m BOMBADIL_ARGS=--no-sandbox tests/bombadil/run.sh
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bombadil-output
+          name: bombadil-output-${{ matrix.mode }}
           path: tests/bombadil/out
           retention-days: 7

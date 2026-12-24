@@ -3,6 +3,7 @@
 #
 #   tests/bombadil/run.sh            # 60 s per run
 #   TIME_LIMIT=5m tests/bombadil/run.sh
+#   MODES=locked tests/bombadil/run.sh   # one mode
 #   BOMBADIL_ARGS=--no-sandbox ...   # CI runners where Chrome's sandbox can't start
 #
 # Needs: npm install (in this folder), Python with the project installed, and Chrome or Chromium
@@ -51,9 +52,15 @@ run() {
 
 mkdir -p "$here/out"
 failed=0
-SERVE_ARGS=()
-run light review.spec.ts --cookie theme=light || failed=1
-run dark review.spec.ts --cookie theme=dark || failed=1
-SERVE_ARGS=(--token "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')")
-run locked locked.spec.ts || failed=1
+for mode in ${MODES:-light dark locked}; do
+  SERVE_ARGS=()
+  case "$mode" in
+    light | dark) run "$mode" review.spec.ts --cookie "theme=$mode" || failed=1 ;;
+    locked)
+      SERVE_ARGS=(--token "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')")
+      run locked locked.spec.ts || failed=1
+      ;;
+    *) echo "MODES: no mode called $mode (light, dark, locked)" >&2; exit 2 ;;
+  esac
+done
 exit "$failed"
